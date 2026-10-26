@@ -968,7 +968,7 @@ export async function fetchFullLiveDataset(accessToken?: string) {
     const amountVal = typeof row[3] === "number" ? row[3] : parseFloat(String(row[3]).replace(/[^0-9.-]+/g, "")) || 0;
     const dueDate = String(row[4] || "1st");
     let entity: EntityName = "Ruby's";
-    if (entityRaw.includes("TI") || entityRaw.includes("4G") || entityRaw.includes("E1") || entityRaw.includes("4YR")) entity = "TI";
+    if (entityRaw.includes("TI") || entityRaw.includes("4G") || entityRaw.includes("E1") || entityRaw.includes("4YR") || /corner property/i.test(entityRaw)) entity = "TI";
     else if (entityRaw.includes("MSDx")) entity = "MSDx";
     else if (entityRaw.includes("Curcumin")) entity = "CurcuminPro";
 
@@ -982,7 +982,7 @@ export async function fetchFullLiveDataset(accessToken?: string) {
     const bal = typeof row[4] === "number" ? row[4] : parseFloat(String(row[4]).replace(/[^0-9.-]+/g, "")) || 0;
     const dueDate = String(row[3] || row[2] || "");
     let entity: EntityName = "Ruby's";
-    if (cardName.includes("4G") || cardName.includes("TI") || cardName.includes("E1")) entity = "TI";
+    if (cardName.includes("4G") || cardName.includes("TI") || cardName.includes("E1") || cardName.includes("4YR") || /corner property/i.test(cardName)) entity = "TI";
     else if (cardName.includes("MSDx")) entity = "MSDx";
     else if (cardName.includes("Curcumin")) entity = "CurcuminPro";
 
