@@ -967,10 +967,8 @@ export async function fetchFullLiveDataset(accessToken?: string) {
     if (!lender || lender.toLowerCase().includes("bank")) return;
     const amountVal = typeof row[3] === "number" ? row[3] : parseFloat(String(row[3]).replace(/[^0-9.-]+/g, "")) || 0;
     const dueDate = String(row[4] || "1st");
-    let entity: EntityName = "Ruby's";
-    if (entityRaw.includes("TI") || entityRaw.includes("4G") || entityRaw.includes("E1") || entityRaw.includes("4YR") || /corner property/i.test(entityRaw)) entity = "TI";
-    else if (entityRaw.includes("MSDx")) entity = "MSDx";
-    else if (entityRaw.includes("Curcumin")) entity = "CurcuminPro";
+    // Entity = the Company column exactly as written on the sheet (Ruby's, TI, 4G, E1, 4YR, Corner Property, …).
+    const entity: EntityName = (/^ruby/i.test(entityRaw) ? "Ruby's" : (String(row[1] || "").trim() || "Ruby's"));
 
     // Principal and Outstanding are not on the sheet yet - amountVal is monthly payment!
     loans.push({ id: `l-${i + 1}`, entity, lender: `${lender} (${entityRaw})`, purpose: "Commercial Loan / Facility", principal: 0, outstanding: 0, monthly: amountVal, nextPay: dueDate, maturity: "2029-12", status: "Active" });
@@ -981,10 +979,9 @@ export async function fetchFullLiveDataset(accessToken?: string) {
     if (!cardName || cardName.toLowerCase().includes("card name")) return;
     const bal = typeof row[4] === "number" ? row[4] : parseFloat(String(row[4]).replace(/[^0-9.-]+/g, "")) || 0;
     const dueDate = String(row[3] || row[2] || "");
-    let entity: EntityName = "Ruby's";
-    if (cardName.includes("4G") || cardName.includes("TI") || cardName.includes("E1") || cardName.includes("4YR") || /corner property/i.test(cardName)) entity = "TI";
-    else if (cardName.includes("MSDx")) entity = "MSDx";
-    else if (cardName.includes("Curcumin")) entity = "CurcuminPro";
+    // The Credit Cards tab has no Company column: the entity is the prefix of the card name (e.g. "4G Citi AA x1395").
+    const ccEnt = ["Corner Property", "4YR", "4G", "E1", "TI", "MSDx", "Curcumin"].find(e => cardName.toLowerCase().startsWith(e.toLowerCase()));
+    const entity: EntityName = ccEnt || (cardName.includes("4G") ? "4G" : cardName.includes("E1") ? "E1" : cardName.includes("MSDx") ? "MSDx" : cardName.includes("Curcumin") ? "Curcumin" : "Ruby's");
 
     loans.push({ id: `cc-${i + 1}`, entity, lender: cardName, purpose: "Credit Card Facility", principal: 0, outstanding: 0, monthly: bal, nextPay: dueDate, maturity: "Revolving", status: "Active" });
   });

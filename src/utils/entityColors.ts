@@ -14,6 +14,7 @@ export const ENTITY_COLORS: Record<string, { hex: string; textHex: string }> = {
   "4G":          { hex: "#1a73e8", textHex: "#1a73e8" },  // TI sub — same TI blue
   "E1":          { hex: "#0288d1", textHex: "#29b6f6" },  // TI sub — lighter blue
   "CPG":         { hex: "#15803d", textHex: "#22c55e" },
+  "Corner Property": { hex: "#3949ab", textHex: "#7986cb" }, // TI sub — indigo
 };
 
 const SUBSTRING_ORDER: [string, keyof typeof ENTITY_COLORS][] = [
@@ -27,6 +28,7 @@ const SUBSTRING_ORDER: [string, keyof typeof ENTITY_COLORS][] = [
   ["4g",       "4G"],
   ["E1",       "E1"],
   ["CPG",      "CPG"],
+  ["Corner Property", "Corner Property"],
 ];
 
 /**
@@ -37,6 +39,7 @@ export const ENTITY_PARENT: Record<string, string> = {
   "4YR": "TI",
   "4G":  "TI",
   "E1":  "TI",
+  "Corner Property": "TI",
 };
 
 /**

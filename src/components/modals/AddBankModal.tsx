@@ -172,6 +172,10 @@ export const AddLoanModal: React.FC<{ isOpen: boolean; onClose: () => void }> = 
             <select value={entity} onChange={(e) => setEntity(e.target.value as EntityName)} className={inputCls(isLight)}>
               <option value="Ruby's">Ruby's</option>
               <option value="TI">TI</option>
+              <option value="4G">4G</option>
+              <option value="E1">E1</option>
+              <option value="4YR">4YR</option>
+              <option value="Corner Property">Corner Property</option>
               <option value="MSDx">MSDx</option>
               <option value="CurcuminPro">CurcuminPro</option>
             </select>
@@ -259,6 +263,10 @@ export const EditLoanModal: React.FC<{ loan: import("../../types").Loan | null; 
             <select value={entity} onChange={(e) => setEntity(e.target.value as EntityName)} className={inputCls(isLight)}>
               <option value="Ruby's">Ruby's</option>
               <option value="TI">TI</option>
+              <option value="4G">4G</option>
+              <option value="E1">E1</option>
+              <option value="4YR">4YR</option>
+              <option value="Corner Property">Corner Property</option>
               <option value="MSDx">MSDx</option>
               <option value="CurcuminPro">CurcuminPro</option>
             </select>
