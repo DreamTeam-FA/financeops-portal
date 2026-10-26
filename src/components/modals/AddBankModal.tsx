@@ -135,9 +135,8 @@ export const AddLoanModal: React.FC<{ isOpen: boolean; onClose: () => void }> = 
     e.preventDefault();
     if (kind === "card") {
       if (!lender) return;
-      // The Credit Cards tab has no entity column — the entity is the prefix of the card name (e.g. "TI Lowes").
-      const prefix = entity === "Ruby's" ? "Ruby's " : entity === "CurcuminPro" ? "Curcumin " : entity + " ";
-      const name = lender.trim().toLowerCase().startsWith(prefix.trim().toLowerCase()) ? lender.trim() : prefix + lender.trim();
+      // The entity goes in the Company column (A) of the Credit Cards tab; the card name stays as typed.
+      const name = lender.trim();
       addLoan({ lender: name, entity, purpose: "Credit Card Facility", principal: 0, outstanding: 0, monthly: parseFloat(monthly || "0"), nextPay, cutOff: cutOff || undefined, maturity: "Revolving", status: "Active" });
       onClose();
       setLender(""); setMonthly(""); setCutOff("");

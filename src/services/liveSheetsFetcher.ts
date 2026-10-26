@@ -979,9 +979,10 @@ export async function fetchFullLiveDataset(accessToken?: string) {
     if (!cardName || cardName.toLowerCase().includes("card name")) return;
     const bal = typeof row[4] === "number" ? row[4] : parseFloat(String(row[4]).replace(/[^0-9.-]+/g, "")) || 0;
     const dueDate = String(row[3] || row[2] || "");
-    // The Credit Cards tab has no Company column: the entity is the prefix of the card name (e.g. "4G Citi AA x1395").
+    // Credit Cards tab: column A is Company (use it verbatim). Older rows without one fall back to the card-name prefix.
     const ccEnt = ["Corner Property", "4YR", "4G", "E1", "TI", "MSDx", "Curcumin"].find(e => cardName.toLowerCase().startsWith(e.toLowerCase()));
-    const entity: EntityName = ccEnt || (cardName.includes("4G") ? "4G" : cardName.includes("E1") ? "E1" : cardName.includes("MSDx") ? "MSDx" : cardName.includes("Curcumin") ? "Curcumin" : "Ruby's");
+    const coRaw = String(row[0] || "").trim();
+    const entity: EntityName = coRaw ? (/^ruby/i.test(coRaw) ? "Ruby's" : coRaw) : ccEnt || (cardName.includes("4G") ? "4G" : cardName.includes("E1") ? "E1" : cardName.includes("MSDx") ? "MSDx" : cardName.includes("Curcumin") ? "Curcumin" : "Ruby's");
 
     loans.push({ id: `cc-${i + 1}`, entity, lender: cardName, purpose: "Credit Card Facility", principal: 0, outstanding: 0, monthly: bal, nextPay: dueDate, maturity: "Revolving", status: "Active" });
   });
