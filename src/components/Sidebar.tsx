@@ -1,4 +1,5 @@
 ﻿import React, { useState, useMemo, useEffect } from "react";
+import { isWorkspaceItem } from "../utils/workspaceItems";
 import { getDaysRemaining } from "../utils/formatters";
 import { AlertsBell } from "./AlertsCenter";
 import { Tooltip } from "./Tooltip";
@@ -223,7 +224,7 @@ export const Sidebar: React.FC = () => {
 
     // Quick Notes: open notes
     const notesOpen = (quickNotes as any[] || []).filter((n: any) =>
-      !n.status || n.status === "open"
+      !isWorkspaceItem(n) && (!n.status || n.status === "open")
     ).length;
 
     return { ap: apOpen, ar: arPending, banks: banksLow, loans: loansAlert, statements: stmtsPending, calendar: calUpcoming, notes: notesOpen };

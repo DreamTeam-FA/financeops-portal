@@ -753,7 +753,7 @@ function calendar(s: CalcSnapshot, a: ToolArgs): ToolResult {
 
 function notesOpen(s: CalcSnapshot, a: ToolArgs): ToolResult {
   const q = lc(a.query), cat = lc(a.category), mem = lc(a.member);
-  const open = s.quickNotes.filter(n => (!n.itemType || n.itemType === "note") && (!n.status || n.status === "open") &&
+  const open = s.quickNotes.filter(n => !n.memberId && (!n.itemType || n.itemType === "note") && (!n.status || n.status === "open") &&
     (!cat || lc(n.category) === cat) && (!mem || lc(n.assignedMember).includes(mem)) && (!q || lc(n.title + " " + n.content).includes(q)));
   const lines = open.length === 0 ? ["No open notes found."] :
     [`**${open.length} open note${open.length === 1 ? "" : "s"}:**`, ...open.slice(0, 15).map(n => `• ${n.title || "(untitled)"}${n.category ? " — " + n.category : ""}${n.assignedMember ? " · " + n.assignedMember : ""}`)];

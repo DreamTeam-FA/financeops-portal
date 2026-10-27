@@ -2,6 +2,7 @@
 import { useFinance } from "../../context/FinanceContext";
 import { PageHeader } from "../PageHeader";
 import { DashboardNote } from "../../types";
+import { isWorkspaceItem } from "../../utils/workspaceItems";
 import { Tooltip } from "../Tooltip";
 import {
   StickyNote,
@@ -65,7 +66,7 @@ const ENTITY_OPTIONS = [
 
 export const NotesPage: React.FC = () => {
   const {
-    quickNotes,
+    quickNotes: allQuickNotes,
     apBills,
     addQuickNote,
     updateQuickNote,
@@ -75,6 +76,8 @@ export const NotesPage: React.FC = () => {
     searchHighlightId,
     setSearchHighlightId,
   } = useFinance() as any;
+  // Member-workspace links/folders/notes have their own page; keep them out of this finance notes list.
+  const quickNotes: DashboardNote[] = (allQuickNotes as DashboardNote[]).filter((n) => !isWorkspaceItem(n));
 
   const isLight = theme === "light";
 

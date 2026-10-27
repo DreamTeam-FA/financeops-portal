@@ -1,4 +1,5 @@
 ﻿import React, { useState, useMemo } from "react";
+import { isWorkspaceItem } from "../../utils/workspaceItems";
 import { StickyNote, X, Plus, Trash2, Edit2, Check, Search, Calendar, ExternalLink } from "lucide-react";
 import { useFinance } from "../../context/FinanceContext";
 import { DashboardNote } from "../../types";
@@ -21,7 +22,7 @@ function buildWeekLabel(isoDate?: string): string {
 export const NotesFloatingWidget: React.FC = () => {
   const {
     theme,
-    quickNotes,
+    quickNotes: allQuickNotes,
     apBills,
     addQuickNote,
     updateQuickNote,
@@ -29,6 +30,8 @@ export const NotesFloatingWidget: React.FC = () => {
     showToast,
     setCurrentPage
   } = useFinance();
+  // Member-workspace items live on their own page; they are not quick notes.
+  const quickNotes = allQuickNotes.filter((n) => !isWorkspaceItem(n));
 
   const isLight = theme === "light";
 
