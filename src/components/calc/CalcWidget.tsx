@@ -282,13 +282,20 @@ export const CalcWidget: React.FC = () => {
   }, [open, isLoading]);
 
   const askServer = useCallback(async (body: any) => {
-    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 28000);
+    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 40000);
     try {
       const r = await fetch("/api/calc/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: ctl.signal });
       const j = await r.json().catch(() => ({}));
       return { status: r.status, j };
     } finally { clearTimeout(t); }
   }, []);
+
+  /** What to tell the user when the AI could not be reached, by the server's stated reason. */
+  const busyNote = (reason?: string) =>
+    reason === "rate" ? "The AI is getting too many requests right now (rate limit), so here's the straight lookup:"
+    : reason === "overloaded" ? "The AI service is overloaded at the moment, so here's the straight lookup:"
+    : reason === "timeout" ? "The AI took too long to answer, so here's the straight lookup:"
+    : "The AI is busy right now, so here's the straight lookup:";
 
   const lastCallsRef = useRef<{ tool: string; args: any }[] | null>(null);
   /** "list them", "show me", "yes please" right after a summary → re-run the same lookup, this time listing the bills. */
@@ -374,7 +381,18 @@ export const CalcWidget: React.FC = () => {
       let planNote = "The AI is busy right now, so here's the straight lookup:";
       let aiNoKey = false;
       try {
-        const { status, j } = await askServer({ phase: "plan", accessToken: IS_LOCAL ? "" : token, question: q, history, today, toolCatalog: toolCatalogText(), entities: Array.from(new Set(snapshot.apBills.map(b => entityLabel(b)).filter(Boolean))) });
+        const planBody = { phase: "plan", accessToken: IS_LOCAL ? "" : token, question: q, history, today, toolCatalog: toolCatalogText(), entities: Array.from(new Set(snapshot.apBills.map(b => entityLabel(b)).filter(Boolean))) };
+        let resp: { status: number; j: any } | null = null;
+        // One quiet retry: most "busy" moments pass within a second or two.
+        for (let attempt = 0; attempt < 2 && !resp; attempt++) {
+          try {
+            const r1 = await askServer(planBody);
+            if (r1.status === 503 && r1.j?.code === "busy" && attempt === 0) { await new Promise(r => setTimeout(r, 1500)); continue; }
+            resp = r1;
+          } catch (e) { if (attempt === 1) throw e; await new Promise(r => setTimeout(r, 1500)); }
+        }
+        const { status, j } = resp || { status: 0, j: {} as any };
+        if (j?.code === "busy") planNote = busyNote(j.reason);
         if (status === 401) {
           const calls = routeQuestion(q, snapshot);
           if (calls && await runLocal(calls, "Your Google session has expired, so I used the direct lookup. Sign in again for full chat:")) return;
@@ -400,10 +418,12 @@ export const CalcWidget: React.FC = () => {
 
       // 3) phrase the answer. Calc may ask for ONE more round of lookups when the first isn't enough to reason with,
       //    and gets ONE chance to fix any figure that can't be traced to the data before falling back to the plain lookup.
+      let answerReason: string | undefined;
       try {
         const shape = (rs: ToolResult[]) => rs.map(r => ({ tool: r.tool, title: r.title, source: r.source, asOf: r.asOf, data: r.data }));
         const base = { phase: "answer", accessToken: IS_LOCAL ? "" : token, question: q, history, today, toolCatalog: toolCatalogText() };
         let { j } = await askServer({ ...base, results: shape(results), canAskMore: true });
+        if (j?.code === "busy") answerReason = j.reason;
         if (j?.ok && Array.isArray(j.more) && j.more.length) {
           setAvFor("think");
           const have = new Set(results.map(r => r.tool + JSON.stringify(plan!.calls.find(c => c.tool === r.tool)?.args || {})));
@@ -428,7 +448,7 @@ export const CalcWidget: React.FC = () => {
           return;
         }
       } catch { /* use the plain lookup */ }
-      reveal("The AI is busy, so here's the straight lookup:\n\n" + f.text, f.links, f.suggest);
+      reveal(busyNote(answerReason) + "\n\n" + f.text, f.links, f.suggest);
     } catch (e: any) {
       fail("Something went wrong on my side. Try again in a moment.");
     } finally {

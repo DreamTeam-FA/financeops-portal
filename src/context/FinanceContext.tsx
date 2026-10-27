@@ -71,6 +71,7 @@ import {
   writeSingleBankAccount,
   appendBankAccount,
   writeSingleLoan,
+  clearSingleLoan,
   appendLoan,
   writeSingleARItem,
   appendARItem,
@@ -2696,7 +2697,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     })();
   };
 
-  const pushSingleLoanToSheet = (loan: Loan, action: "write" | "append") => {
+  const pushSingleLoanToSheet = (loan: Loan, action: "write" | "append" | "delete", prev?: Loan) => {
     const token = getAccessToken();
     if (!token) {
       setNeedsAuth(true);
@@ -2708,9 +2709,14 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     (async () => {
       try {
         if (action === "append") await appendLoan(loan, mapping.range, mapping.spreadsheetIdOrUrl, token);
-        else await writeSingleLoan(loan, mapping.range, mapping.spreadsheetIdOrUrl, token);
-        showToast("Saved to Google Sheets ✓", "success", 2500);
-      } catch (err) { handleSheetPushError(err, "loans"); }
+        else if (action === "delete") await clearSingleLoan(loan, mapping.spreadsheetIdOrUrl, token);
+        else await writeSingleLoan(prev || loan, loan, mapping.spreadsheetIdOrUrl, token);
+        showToast(action === "delete" ? "Removed from Google Sheets ✓" : "Saved to Google Sheets ✓", "success", 2500);
+      } catch (err: any) {
+        // A row that can't be found/matched is not an auth problem: say so plainly instead of "sync failed".
+        if (err?.loanRowError) showToast(err.message, "error", 8000);
+        else handleSheetPushError(err, "loans");
+      }
     })();
   };
 
@@ -3081,16 +3087,18 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setLoans(nextLoans);
     persistChanges({ loans: nextLoans });
     logAction("Updated Loan", `${updatedLoan.lender} (${updatedLoan.entity})`);
-    pushSingleLoanToSheet(updatedLoan, "write");
+    pushSingleLoanToSheet(updatedLoan, "write", loans.find((l) => l.id === updatedLoan.id));
   };
 
   const deleteLoan = (id: string) => {
     if (!requireToken()) return;
+    const gone = loans.find((l) => l.id === id);
     const nextLoans = loans.filter((l) => l.id !== id);
     setLoans(nextLoans);
     persistChanges({ loans: nextLoans });
     logAction("Deleted Loan", `Loan ID ${id} deleted`);
-    // No sheet row clear on delete — use DataSync to reconcile
+    // Clear (never delete) the sheet row so every other row number stays valid.
+    if (gone) pushSingleLoanToSheet(gone, "delete");
   };
 
   const addARItem = (arData: Omit<ARItem, "id">) => {

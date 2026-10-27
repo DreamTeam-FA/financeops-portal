@@ -2815,7 +2815,7 @@ const CALC_GEMINI_MODELS = [
   { version: "v1beta", model: "gemini-flash-latest" },
 ];
 
-async function callGeminiChat(apiKey: string, system: string, msgs: CalcMsg[], maxTokens: number, json: boolean, temperature: number, perAttemptMs = 9000, totalMs = 22000): Promise<{ ok: true; text: string } | { ok: false; error: string; attempts: string[] }> {
+async function callGeminiChat(apiKey: string, system: string, msgs: CalcMsg[], maxTokens: number, json: boolean, temperature: number, perAttemptMs = 8000, totalMs = 16000): Promise<{ ok: true; text: string } | { ok: false; error: string; attempts: string[] }> {
   const baseCfg: any = { temperature, maxOutputTokens: maxTokens, ...(json ? { responseMimeType: "application/json" } : {}) };
   const mkBody = (withThinkingOff: boolean) => ({
     systemInstruction: { parts: [{ text: system }] },
@@ -2862,7 +2862,7 @@ async function callGeminiChat(apiKey: string, system: string, msgs: CalcMsg[], m
 async function callOpenAIChat(apiKey: string, system: string, msgs: CalcMsg[], maxTokens: number, json: boolean, temperature: number): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
   try {
     const r = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST", signal: AbortSignal.timeout(15000),
+      method: "POST", signal: AbortSignal.timeout(14000),
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
       body: JSON.stringify({
         model: "gpt-4o-mini", temperature, max_tokens: maxTokens,
@@ -2876,23 +2876,33 @@ async function callOpenAIChat(apiKey: string, system: string, msgs: CalcMsg[], m
   } catch (e: any) { return { ok: false, error: e?.message || String(e) }; }
 }
 
+/** Why the AI failed, in words the chat can show: rate-limited / overloaded / timed out / other. */
+function calcFailReason(text: string): "rate" | "overloaded" | "timeout" | "other" {
+  const t = String(text || "").toLowerCase();
+  if (/429|quota|rate.?limit|resource.?exhausted/.test(t)) return "rate";
+  if (/503|overload|high demand|unavailable|500|502|504/.test(t)) return "overloaded";
+  if (/timed out|timeout|abort|deadline/.test(t)) return "timeout";
+  return "other";
+}
+
 /** Gemini (free) first; OpenAI (paid) only as the last resort, same policy as the scanners. */
-async function callChatLLM(system: string, msgs: CalcMsg[], maxTokens: number, json: boolean, temperature: number): Promise<{ ok: true; text: string; via: string } | { ok: false; error: string }> {
+async function callChatLLM(system: string, msgs: CalcMsg[], maxTokens: number, json: boolean, temperature: number): Promise<{ ok: true; text: string; via: string } | { ok: false; error: string; reason?: string }> {
   const gk = process.env.GEMINI_API_KEY, ok_ = process.env.OPENAI_API_KEY;
   if (!gk && !ok_) return { ok: false, error: "No AI key configured on the server." };
   let gErr = "";
   if (gk) {
     const g = await callGeminiChat(gk, system, msgs, maxTokens, json, temperature);
     if (g.ok) return { ok: true, text: g.text, via: "gemini" };
-    gErr = g.error;
-    console.warn("[Calc] Gemini chain failed:", g.attempts.slice(0, 3).join(" | "));
+    gErr = g.error + " " + g.attempts.join(" ");
+    console.warn("[Calc] Gemini chain failed:", g.attempts.slice(0, 6).join(" | "));
   }
   if (ok_) {
     const o = await callOpenAIChat(ok_, system, msgs, maxTokens, json, temperature);
     if (o.ok) return { ok: true, text: o.text, via: "openai" };
-    return { ok: false, error: `Gemini: ${gErr || "n/a"} | OpenAI: ${o.error}` };
+    console.warn("[Calc] OpenAI fallback failed:", o.error);
+    return { ok: false, error: `Gemini: ${gErr || "n/a"} | OpenAI: ${o.error}`, reason: calcFailReason(`${gErr} ${o.error}`) };
   }
-  return { ok: false, error: gErr || "AI unavailable" };
+  return { ok: false, error: gErr || "AI unavailable", reason: calcFailReason(gErr) };
 }
 
 // Verify a Google access token (cached 5 min) so only signed-in portal users can spend AI quota.
@@ -3037,7 +3047,7 @@ Rules:
 - Pass vendor names as the user wrote them; partial names are fine. Never invent lookup names or numbers.`;
       const msgs: CalcMsg[] = [...hist, { role: "user", text: q }];
       const r = await callChatLLM(system, msgs, 700, true, 0);
-      if (!r.ok) return res.status(503).json({ ok: false, code: /^No AI key/.test(r.error) ? "nokey" : "busy", error: r.error });
+      if (!r.ok) return res.status(503).json({ ok: false, code: /^No AI key/.test(r.error) ? "nokey" : "busy", reason: r.reason, error: r.error });
       const j = calcParseJson(r.text);
       if (!j) return res.status(502).json({ ok: false, code: "parse", error: "Couldn't read the plan." });
       const calls = (Array.isArray(j.calls) ? j.calls : []).slice(0, 4)
@@ -3086,7 +3096,7 @@ Strict rules:
         msgs.push({ role: "calc", text: String(prevAnswer).slice(0, 2500) }, { role: "user", text: String(feedback).slice(0, 600) });
       }
       const r = await callChatLLM(system + more, msgs, 1300, false, 0.2);
-      if (!r.ok) return res.status(503).json({ ok: false, code: "busy", error: r.error });
+      if (!r.ok) return res.status(503).json({ ok: false, code: "busy", reason: r.reason, error: r.error });
       console.log(`[Calc] answer via ${r.via} in ${Date.now() - started}ms`);
       const text = r.text.trim();
       if (canAskMore === true && text.startsWith("{")) {

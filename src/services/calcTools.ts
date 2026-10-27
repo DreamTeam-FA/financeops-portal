@@ -1087,6 +1087,56 @@ export function routeQuestion(q: string, s: CalcSnapshot): { tool: string; args:
     return [{ tool: "ap_recent_added", args: ra }];
   }
 
+  // ── everyday shapes the AI normally handles; routed here too so they still work when the AI is busy ──
+  const MONTH_RE = "(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*";
+  const monthIndex = (w: string) => ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"].indexOf(w.slice(0, 3));
+  const nowY = s.now.getFullYear(), nowM = s.now.getMonth();
+  const ym = (y: number, m0: number) => { const d = new Date(y, m0, 1); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); };
+  const entOnly: ToolArgs = entity ? { entity } : {};
+  const billish = /\b(bills?|invoices?|payables?|vendors?|owe|owed|pay|paid|spen[dt]|cash|money)\b/.test(t);
+
+  // "can we pay everything this week?", "do we have enough cash for the bills?"
+  if (billish && /\b(can|could|will) (we|i) (pay|cover|afford|make)\b|\bafford\b|enough (cash|money)|cash (vs|versus|against)\b|cover (the|our|all|every)|shortfall|short on cash/.test(t)) {
+    return [{ tool: "cash_coverage", args: { days: /month|30 days/.test(t) ? 30 : /next week|14 days/.test(t) ? 14 : 7, ...entOnly } }];
+  }
+
+  // "how much did we pay Alsco in March", "total paid last month", "what did we spend this year"
+  if (/\b(how much|total|what).{0,40}\b(did|have|do) (we|i) (pay|paid|spend|spent)\b|\btotal (paid|spent|payments?)\b|\bspent (on|in|with)\b|\bpayments? (made|in|for)\b/.test(t)) {
+    const a: ToolArgs = { status: "paid", dateField: "paid", ...entOnly };
+    const mm = t.match(new RegExp("\\b(?:in|for|during|of)\\s+" + MONTH_RE + "(?:\\s+(\\d{4}))?\\b")) || t.match(new RegExp("\\b(jan|feb|mar|apr|jun|jul|aug|sep|oct|nov|dec)[a-z]*(?:\\s+(\\d{4}))?\\b"));
+    if (mm) { const mi = monthIndex(mm[1]); const yr = mm[2] ? Number(mm[2]) : (mi > nowM ? nowY - 1 : nowY); a.month = ym(yr, mi); }
+    else if (/last month/.test(t)) a.month = ym(nowY, nowM - 1);
+    else if (/this month/.test(t)) a.month = ym(nowY, nowM);
+    else if (/last year/.test(t)) { a.from = `${nowY - 1}-01-01`; a.to = `${nowY - 1}-12-31`; }
+    else if (/this year|ytd|so far this year/.test(t)) { a.from = `${nowY}-01-01`; a.to = `${nowY}-12-31`; }
+    const pv = vendorFromQuestion(t, s);
+    if (pv) a.vendor = pv; else { a.groupBy = "vendor"; a.top = 8; }
+    return [{ tool: "ap_analyze", args: a }];
+  }
+
+  // "what bills are due on Nov 5", "anything due on 11/5?"
+  {
+    const dm = t.match(new RegExp("\\bdue\\s+(?:on|by)?\\s*(?:the\\s+)?" + MONTH_RE + "\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b")) || null;
+    const ds = t.match(/\bdue\s+(?:on|by)?\s*(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/);
+    let target: Date | null = null;
+    if (dm) target = new Date(nowY, monthIndex(dm[1]), Number(dm[2]));
+    else if (ds) target = new Date(ds[3] ? (ds[3].length === 2 ? 2000 + Number(ds[3]) : Number(ds[3])) : nowY, Number(ds[1]) - 1, Number(ds[2]));
+    if (target && !isNaN(target.getTime())) {
+      if (!(ds && ds[3]) && target.getTime() < startOfDay(s.now).getTime() - 60 * DAY) target = new Date(target.getFullYear() + 1, target.getMonth(), target.getDate());
+      const day = iso(target);
+      return [{ tool: "ap_analyze", args: { status: "open", dateField: "due", from: day, to: day, groupBy: "vendor", top: 10, ...entOnly } }];
+    }
+  }
+
+  // "bills by month", "monthly spend for Alsco", "month over month"
+  if (billish && /\b(by|per|each|every) month\b|\bmonth(ly)? (breakdown|trend|totals?|spend)\b|\bmonth over month\b|\bmonthly (bills?|spend|total)/.test(t)) {
+    const paid = /\bpaid\b|\bspen[dt]\b|\bpayments?\b/.test(t);
+    const a: ToolArgs = { status: paid ? "paid" : "open", dateField: paid ? "paid" : "due", groupBy: "month", ...entOnly };
+    const pv = vendorFromQuestion(t, s);
+    if (pv) a.vendor = pv;
+    return [{ tool: "ap_analyze", args: a }];
+  }
+
   // A named vendor wins over every generic keyword ("how much do we owe Alsco this week").
   const vendor = vendorFromQuestion(t, s);
   if (vendor) {

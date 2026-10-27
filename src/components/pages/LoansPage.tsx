@@ -437,7 +437,7 @@ export const LoansPage: React.FC = () => {
               </button>
             </div>
             <p className="mt-4 text-xs text-[#aaa]">
-              Are you sure you want to delete this loan? This action cannot be undone.
+              Are you sure you want to delete this? Its data on the Google Sheet (Loans / Credit Cards tab) will be cleared too. This action cannot be undone.
             </p>
             <div className="flex justify-end gap-2 mt-4 pt-3 border-t border-[#1a2235]">
               <button

@@ -259,7 +259,7 @@ export const AlertsBell: React.FC<{ isLight: boolean }> = ({ isLight }) => {
   );
 };
 
-// --- Toast stack (bottom-right corner, shows on login for critical items) ----
+// --- Toast stack (bottom-right, left of the Calc launcher; shows on login for critical items) ----
 
 let _toastsShownForEmail: string | null = null;
 
@@ -316,14 +316,15 @@ export const AlertsToasts: React.FC<{ isLight: boolean }> = ({ isLight }) => {
     },
   };
 
+  // Kept clear of the Calc launcher (fixed bottom-right): left of it on desktop, left of its column on phones.
   return (
-    <div className="fixed bottom-5 right-5 z-50 flex flex-col gap-2.5 items-end pointer-events-none">
+    <div className="fixed bottom-5 left-3 right-20 md:left-auto md:right-28 z-50 flex flex-col gap-2.5 items-end pointer-events-none">
       {toasts.map((alert, idx) => {
         const s = toastStyle[alert.level];
         return (
           <div
             key={alert.id}
-            className={`pointer-events-auto flex items-start gap-3 w-72 rounded-xl border shadow-xl overflow-hidden transition-all ${s.bg}`}
+            className={`pointer-events-auto flex items-start gap-3 w-72 max-w-full rounded-xl border shadow-xl overflow-hidden transition-all ${s.bg}`}
             style={isLight
               ? { background: "#fff", animationDelay: `${idx * 80}ms` }
               : {

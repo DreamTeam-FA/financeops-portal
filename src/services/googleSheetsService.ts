@@ -1563,33 +1563,97 @@ export const appendBankAccount = async (
   await appendSheetValues(spreadsheetId, `${tabPart}!A:A`, [row], accessToken);
 };
 
-// Write a single loan to its exact sheet row.
-export const writeSingleLoan = async (
-  loan: Loan,
-  mappingRange: string,
-  spreadsheetId: string,
-  accessToken: string
-): Promise<void> => {
-  if (!loan.row) return;
-  const cleanLender = loan.lender.replace(/\s*\([^)]*\)\s*$/, "").trim();
-  const row: any[] = new Array(5).fill("");
-  row[1] = loan.entity;
-  row[2] = cleanLender;
-  row[3] = loan.monthly;
-  row[4] = loan.nextPay;
-  const range = computeSingleItemRange(mappingRange, loan.row, 5);
-  if (!range) return;
-  await updateSheetValues(spreadsheetId, range, [row], accessToken);
-};
-
 // Loans tab due dates read like "17th of the month" — turn a picked date (or day number) into that wording.
 const loanDueText = (v: any): string => {
   const raw = String(v ?? "").trim();
-  const m = raw.match(/^(d{4})-(d{2})-(d{2})$/) || raw.match(/^(d{1,2})$/);
+  const m = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/) || raw.match(/^(\d{1,2})$/);
   const day = m ? Number(m.length === 4 ? m[3] : m[1]) : 0;
   if (!day || day > 31) return raw;
   const suf = day % 100 >= 11 && day % 100 <= 13 ? "th" : ({ 1: "st", 2: "nd", 3: "rd" } as Record<number, string>)[day % 10] || "th";
   return day + suf + " of the month";
+};
+
+// ── Loan / credit-card rows: edit and delete ─────────────────────────────────────────────────────────────────────
+// Loans tab: B Company, C Bank (lender), D Amount, E Due Date, F Last Updated (header on row 3, column A empty).
+// Credit Cards tab: A Company, B Card Name, C Cut Off, D Due Date, E Amount, F Last Updated (header on row 3).
+// Rows are located by re-reading the tab and matching the item's name, never from a remembered row number, because
+// people also edit these tabs by hand. Zero or several matches abort the change instead of guessing.
+const isCardLoan = (l: Loan) => /credit card/i.test(l.purpose || "");
+const cleanLoanName = (name: string) => String(name || "").replace(/\s*\([^)]*\)\s*$/, "").trim();
+const sameEntity = (a: string, b: string) => {
+  const x = String(a || "").trim().toLowerCase(), y = String(b || "").trim().toLowerCase();
+  return x === y || (/^ruby/.test(x) && /^ruby/.test(y));
+};
+
+/** Re-read the tab and return the 1-indexed sheet row that holds this loan/card, or throw. */
+const findLoanSheetRow = async (loan: Loan, spreadsheetId: string, accessToken: string): Promise<{ row: number; tab: string }> => {
+  const card = isCardLoan(loan);
+  const tab = card ? "Credit Cards" : "Loans";
+  const rows = await fetchSheetValues(spreadsheetId, `'${tab}'!A1:F300`, accessToken);
+  const nameIdx = card ? 1 : 2, coIdx = card ? 0 : 1;
+  const want = cleanLoanName(loan.lender).toLowerCase();
+  const hits: number[] = [];
+  rows.forEach((r: any[], i: number) => {
+    if (i < 3) return; // header lives on row 3; nothing above it is data
+    const nm = String(r?.[nameIdx] ?? "").trim().toLowerCase();
+    if (nm && nm === want && !/^(bank|card name)$/.test(nm)) hits.push(i);
+  });
+  let pick = hits;
+  if (pick.length > 1) {
+    const byCo = hits.filter(i => { const co = String(rows[i]?.[coIdx] ?? "").trim(); return !co || sameEntity(co, loan.entity); });
+    if (byCo.length >= 1) pick = byCo;
+  }
+  if (pick.length !== 1) {
+    const e: any = new Error(pick.length === 0
+      ? `Couldn't find "${cleanLoanName(loan.lender)}" on the ${tab} tab (renamed or removed in the sheet?). Nothing was changed there.`
+      : `"${cleanLoanName(loan.lender)}" appears ${pick.length} times on the ${tab} tab, so I can't tell which row to change. Nothing was changed there.`);
+    e.loanRowError = true;
+    throw e;
+  }
+  return { row: pick[0] + 1, tab };
+};
+
+/** Edit one loan/card row in place. `prev` is the item as it was before the edit (used to find the row). */
+export const writeSingleLoan = async (
+  prev: Loan,
+  next: Loan,
+  spreadsheetId: string,
+  accessToken: string
+): Promise<void> => {
+  const { row, tab } = await findLoanSheetRow(prev, spreadsheetId, accessToken);
+  const name = cleanLoanName(next.lender);
+  const due = loanDueText(next.nextPay);
+  if (isCardLoan(next)) {
+    await updateSheetValues(spreadsheetId, `'${tab}'!A${row}:B${row}`, [[next.entity, name]], accessToken);
+    if (due) await updateSheetValues(spreadsheetId, `'${tab}'!D${row}`, [[due]], accessToken);
+    await updateSheetValues(spreadsheetId, `'${tab}'!E${row}`, [[next.monthly]], accessToken);
+    if (next.cutOff) await updateSheetValues(spreadsheetId, `'${tab}'!C${row}`, [[loanDueText(next.cutOff)]], accessToken);
+  } else {
+    await updateSheetValues(spreadsheetId, `'${tab}'!B${row}:D${row}`, [[next.entity, name, next.monthly]], accessToken);
+    if (due) await updateSheetValues(spreadsheetId, `'${tab}'!E${row}`, [[due]], accessToken);
+  }
+};
+
+/** Clear (never delete) a loan/card row's data cells so every other item's row number stays valid. */
+export const clearSingleLoan = async (
+  loan: Loan,
+  spreadsheetId: string,
+  accessToken: string
+): Promise<void> => {
+  const cleanId = extractSpreadsheetId(spreadsheetId);
+  if (!cleanId) throw new Error("Invalid or empty Google Spreadsheet ID");
+  const { row, tab } = await findLoanSheetRow(loan, spreadsheetId, accessToken);
+  const range = isCardLoan(loan) ? `'${tab}'!A${row}:E${row}` : `'${tab}'!B${row}:E${row}`;
+  const res = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${cleanId}/values/${encodeURIComponent(range)}:clear`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+    body: "{}",
+  });
+  if (!res.ok) {
+    const errorBody = await res.json().catch(() => ({}));
+    throw new Error(errorBody?.error?.message || `Google Sheets Clear Failed (${res.status})`);
+  }
+  bumpApiCounter("write");
 };
 
 // Append a new loan row under the existing table. The Loans tab keeps its data in columns B:F (column A is empty),

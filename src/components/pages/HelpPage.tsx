@@ -219,7 +219,7 @@ export const HOWTOS = [
       "Calc reads the portal's sheet-synced data and names the source and the last-synced time under every answer. If a number looks stale, run Pull All first.",
       "Calc is read-only for now: it cannot add, edit or delete anything. Amounts use the same remaining-balance rule as the AP page, so partial payments are already subtracted.",
       "4YR payroll answers are read live from the 4YR payroll sheet with your own Google access (so you must be signed in and have access to that sheet), using the same rules as the 4YR Payroll page: hours and totals are summed per entry, deductions are negative, and weeks run as listed in the master list. Your chats are private: they are saved only in your own browser, tied to your account, never stored on a server and never visible to anyone else. They are wiped when you sign out. Use the clock icon to reopen or delete past chats, and the + icon to start a new one.",
-      "If the AI is busy or unavailable, Calc still answers common questions with a plain lookup and says so. You must be signed in with Google to chat.",
+      "If the AI is busy or unavailable, Calc retries once, then still answers common questions (cash vs bills, what we paid a vendor in a month, bills due on a date, monthly breakdowns, exact-total searches) with a plain lookup and says why (rate limit, overloaded, timed out). You must be signed in with Google to chat.",
     ],
   },
   {
@@ -520,7 +520,7 @@ const SHEETS = [
       { name: "MSDx Bills",           gid: "626198915",  note: "AP bills — Mobile Swallowing Dx (Drive link: col AA)" },
       { name: "AR Dashboard Data",    gid: "1095820813", note: "Accounts Receivable" },
       { name: "Bank Balances",        gid: "573058575",  note: "Bank account balances" },
-      { name: "Loans",                gid: "860453470",  note: "Loans & credit card dues (Add Loan has a Loan / Credit Card switch: loans append under the Loans table, cards under the Credit Cards table; due date saved as e.g. 17th of the month; cards save the entity in the Company column plus an optional Cut-Off Date that goes to the sheet only; loans and cards take their entity from the sheet's Company column)" },
+      { name: "Loans",                gid: "860453470",  note: "Loans & credit card dues (Edit and Delete on the Loans page also update or clear that row on the sheet; the row is found by name, and if it is missing or duplicated nothing changes and you get a message; Add Loan has a Loan / Credit Card switch: loans append under the Loans table, cards under the Credit Cards table; due date saved as e.g. 17th of the month; cards save the entity in the Company column plus an optional Cut-Off Date that goes to the sheet only; loans and cards take their entity from the sheet's Company column)" },
       { name: "Bank Statements Data", gid: "350904169",  note: "Statement download tracker" },
       { name: "Meeting Notes",        gid: "320158278",  note: "Quick Notes from the portal" },
       { name: "Metadata",             gid: "dynamic",    note: "Vendor metadata (due dates, recurring)" },
