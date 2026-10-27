@@ -37,6 +37,7 @@ import {
   readAllConfig,
   writeConfigKey,
 } from "../services/configSheetService";
+import { readMemberItems, saveMemberItem } from "../services/memberWorkspaceService";
 import {
   fetchGoogleCalendarEvents,
   fetchCalendarSheetEvents,
@@ -1092,6 +1093,42 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     })();
   };
 
+  // ── Member workspace items (links / folders / notes in Norlan's, Micah's, … workspace) ─────────────────
+  // They live in their own "Member Workspace" tab of the shared settings sheet (the Meeting Notes tab has no
+  // columns for a URL, a folder or an owner, so links saved there came back empty and were dropped on refresh).
+  const deletedMemberIdsRef = React.useRef<Set<string>>(new Set());
+  const quickNotesRef = React.useRef<DashboardNote[]>([]);
+  quickNotesRef.current = quickNotes;
+
+  const pushMemberItemToSheet = (note: DashboardNote, deleted = false) => {
+    const token = getAccessToken();
+    if (!token) { showToast("Saved on this browser only. Reconnect Google to save it to the sheet.", "auth-error"); return; }
+    saveMemberItem(token, note, deleted).catch((err: any) => {
+      console.warn("Member workspace sync failed:", err?.message || err);
+      showToast("Workspace change didn't save to the sheet — try again.", "error");
+    });
+  };
+
+  /** Load saved member items from the sheet and merge them in. The sheet wins; the built-in Norlan seed stays unless
+   *  it was edited or deleted. Items that only exist in this browser are uploaded once (rescues earlier unsaved links). */
+  const loadMemberItemsFromSheet = async () => {
+    const token = getAccessToken();
+    if (!token) return;
+    try {
+      const { items, deletedIds } = await readMemberItems(token);
+      deletedMemberIdsRef.current = new Set(deletedIds);
+      const sheetIds = new Set(items.map((i) => i.id));
+      const orphans = quickNotesRef.current.filter((n) => n.memberId && !String(n.id).startsWith("seed-") && !sheetIds.has(n.id) && !deletedMemberIdsRef.current.has(n.id));
+      setQuickNotes((prev) => {
+        const kept = prev.filter((n) => !n.memberId || (!sheetIds.has(n.id) && !deletedMemberIdsRef.current.has(n.id)));
+        const merged = [...kept, ...items];
+        try { localStorage.setItem("financeops_quick_notes", JSON.stringify(merged)); } catch { /* ignore */ }
+        return merged;
+      });
+      for (const o of orphans) { try { await saveMemberItem(token, o); } catch { break; } }
+    } catch (err: any) { console.warn("Member workspace load failed:", err?.message || err); }
+  };
+
   const addQuickNote = (note: Omit<DashboardNote, "id">) => {
     if (!requireToken()) return;
     const newNote: DashboardNote = {
@@ -1104,7 +1141,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const updated = [newNote, ...quickNotes];
     setQuickNotes(updated);
     localStorage.setItem("financeops_quick_notes", JSON.stringify(updated));
-    pushNoteToSheet(newNote, "append");
+    if (newNote.memberId) pushMemberItemToSheet(newNote); else pushNoteToSheet(newNote, "append");
     logAction("Added Note", `Created note '${newNote.title}'`);
   };
 
@@ -1114,7 +1151,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setQuickNotes(updated);
     localStorage.setItem("financeops_quick_notes", JSON.stringify(updated));
     const updatedNote = updated.find((n) => n.id === id);
-    if (updatedNote) pushNoteToSheet(updatedNote, "write");
+    if (updatedNote) { if (updatedNote.memberId) pushMemberItemToSheet(updatedNote); else pushNoteToSheet(updatedNote, "write"); }
     logAction("Updated Note", `Updated note ID '${id}'`);
   };
 
@@ -1124,7 +1161,10 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const updated = quickNotes.filter((n) => n.id !== id);
     setQuickNotes(updated);
     localStorage.setItem("financeops_quick_notes", JSON.stringify(updated));
-    if (noteToDelete) pushNoteToSheet(noteToDelete, "clear");
+    if (noteToDelete) {
+      if (noteToDelete.memberId) { deletedMemberIdsRef.current.add(noteToDelete.id); pushMemberItemToSheet(noteToDelete, true); }
+      else pushNoteToSheet(noteToDelete, "clear");
+    }
     logAction("Deleted Note", `Removed note ID '${id}'`);
   };
 
@@ -1138,7 +1178,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
    *  Items whose IDs already exist are skipped so re-running is idempotent. */
   const bulkSeedWorkspace = (items: DashboardNote[]) => {
     const existingIds = new Set(quickNotes.map((n) => n.id));
-    const fresh = items.filter((i) => !existingIds.has(i.id));
+    const fresh = items.filter((i) => !existingIds.has(i.id) && !deletedMemberIdsRef.current.has(i.id));
     if (fresh.length === 0) return;
     const updated = [...quickNotes, ...fresh];
     setQuickNotes(updated);
@@ -1371,8 +1411,13 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
           seen.add(String(n.id));
           return true;
         });
-        setQuickNotes(deduped);
-        localStorage.setItem("financeops_quick_notes", JSON.stringify(deduped));
+        // Member workspace items are not in the Meeting Notes tab: keep them, then re-load them from their own tab.
+        setQuickNotes((prev) => {
+          const merged = [...deduped.filter((n) => !n.memberId), ...prev.filter((n) => n.memberId)];
+          try { localStorage.setItem("financeops_quick_notes", JSON.stringify(merged)); } catch { /* ignore */ }
+          return merged;
+        });
+        loadMemberItemsFromSheet();
       }
       // externalLinks are managed by config sheet (Step 3.5) and financeops_external_links localStorage
       // NEVER restore from server JSON — config sheet is the authoritative source
@@ -1498,6 +1543,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       // Step 3.6 — Config sheet: load shared config (sheetMappings, gasUrls) that
       //            survives Render deploys and is visible to all users.
       //            Also flush any pending log rows that were queued while offline.
+      loadMemberItemsFromSheet();
       readAllConfig(tok).then(cfg => {
         if (cfg.sheetMappings && Array.isArray(cfg.sheetMappings)) {
           // Config sheet has mappings — apply them (authoritative, cross-user)
@@ -2378,8 +2424,12 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         // version let a cached localStorage "done" outrank the sheet, so reopening a note
         // in the sheet could never show as reopened on the dashboard again.
         if (live.quickNotes && Array.isArray(live.quickNotes) && live.quickNotes.length > 0) {
-          setQuickNotes(live.quickNotes);
-          localStorage.setItem("financeops_quick_notes", JSON.stringify(live.quickNotes));
+          setQuickNotes((prev) => {
+            const merged = [...(live.quickNotes as DashboardNote[]).filter((n) => !n.memberId), ...prev.filter((n) => n.memberId)];
+            try { localStorage.setItem("financeops_quick_notes", JSON.stringify(merged)); } catch { /* ignore */ }
+            return merged;
+          });
+          loadMemberItemsFromSheet();
         }
         if (live.lastSyncedAt) setLastSyncedAt(live.lastSyncedAt);
 

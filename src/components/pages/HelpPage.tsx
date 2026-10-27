@@ -333,6 +333,7 @@ export const HOWTOS = [
       "Choose the item type: Note, URL / Link, or Folder.",
       "Fill in the title, content/URL, and category — then click Save.",
       "Items appear grouped by type (Folders → Links → Notes) on the All Items tab.",
+      "Workspace items are saved to the 'Member Workspace' tab of the shared settings sheet, so they stay after a refresh and on any browser. If you see 'didn't save to the sheet', sign in with Google again and re-add the item. (Links added before Oct 28, 2026 were only kept in the browser and were lost on refresh.)",
     ],
   },
   {
