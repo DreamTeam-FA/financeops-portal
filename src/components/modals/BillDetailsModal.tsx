@@ -9,7 +9,6 @@ import { Tooltip } from "../Tooltip";
 import { billRemaining } from "../../utils/formatters";
 import { BillCopyViewerModal } from "./BillCopyViewerModal";
 import { BillFlagBox, BillFlagButton, BillFlagChip } from "./BillFlagBox";
-import { flagForBill } from "../../utils/billFlags";
 
 interface BillDetailsModalProps {
   vendorBills: APBill[];
@@ -441,10 +440,10 @@ const AccordionItem: React.FC<{
   onEdit: () => void;
   onClose: () => void;
 }> = ({ bill, index, isOpen, onToggle, isLight, onEdit, onClose }) => {
-  const { toggleBillStatus, markBillPartial, deleteBill, showConfirm, showDatePicker, billFlags } = useFinance() as any;
+  const { toggleBillStatus, markBillPartial, deleteBill, showConfirm, showDatePicker, getBillFlag } = useFinance() as any;
   const accentColor = getEntityColor(bill.entity);
   const overdue = bill.status === "unpaid" && isOverdue(bill.dueDate);
-  const billFlag = flagForBill(billFlags || [], bill);
+  const billFlag = getBillFlag(bill);
   const [flagForm, setFlagForm] = useState(false);
   // For view-bill link detection (same logic as BillDetail)
   const remarks = (bill as any).paymentInstructions || bill.remarks || bill.notes || "";

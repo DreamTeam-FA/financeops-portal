@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { Flag, Check, RotateCcw, Pencil, Trash2 } from "lucide-react";
 import type { APBill, BillFlag } from "../../types";
 import { useFinance } from "../../context/FinanceContext";
-import { FLAG_REASONS, flagForBill } from "../../utils/billFlags";
+import { FLAG_REASONS } from "../../utils/billFlags";
 
 const fmtWhen = (iso: string) => {
   const d = new Date(iso);
@@ -28,8 +28,8 @@ export const BillFlagChip: React.FC<{ flag?: BillFlag }> = ({ flag }) => {
 
 /** Button for the bill's action bar. */
 export const BillFlagButton: React.FC<{ bill: APBill; isLight: boolean; onClick: () => void }> = ({ bill, isLight, onClick }) => {
-  const { billFlags } = useFinance() as any;
-  const flag = flagForBill(billFlags || [], bill);
+  const { getBillFlag } = useFinance() as any;
+  const flag = getBillFlag(bill);
   return (
     <button
       onClick={onClick}
@@ -67,8 +67,8 @@ const ReasonPicker: React.FC<{
  * pressed (formOpen). Anyone can flag, comment, resolve and reopen.
  */
 export const BillFlagBox: React.FC<{ bill: APBill; isLight: boolean; formOpen: boolean; onCloseForm: () => void }> = ({ bill, isLight, formOpen, onCloseForm }) => {
-  const { billFlags, flagBill, addBillFlagComment, editBillFlagComment, deleteBillFlagComment, setBillFlagStatus, setBillFlagReason, showConfirm } = useFinance() as any;
-  const flag: BillFlag | undefined = flagForBill(billFlags || [], bill);
+  const { getBillFlag, flagBill, addBillFlagComment, editBillFlagComment, deleteBillFlagComment, setBillFlagStatus, setBillFlagReason, showConfirm } = useFinance() as any;
+  const flag: BillFlag | undefined = getBillFlag(bill);
 
   const [reason, setReason] = useState(FLAG_REASONS[0]);
   const [other, setOther] = useState("");

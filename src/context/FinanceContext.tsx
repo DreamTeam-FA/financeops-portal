@@ -40,7 +40,7 @@ import {
 } from "../services/configSheetService";
 import { readMemberItems, saveMemberItem } from "../services/memberWorkspaceService";
 import { readBillFlags, saveBillFlag, saveBillFlagComment } from "../services/billFlagsService";
-import { billFlagKey } from "../utils/billFlags";
+import { billFlagKey, baseKeyCounts, matchBillFlag } from "../utils/billFlags";
 import {
   fetchGoogleCalendarEvents,
   fetchCalendarSheetEvents,
@@ -287,6 +287,9 @@ interface FinanceContextType {
 
   // Bill flags (per-bill flag + comment thread; portal-only, stored in the shared settings sheet)
   billFlags: BillFlag[];
+  getBillFlag: (bill: APBill) => BillFlag | undefined;
+  /** Number of bills (not flag rows) that currently have an open flag. */
+  openFlagBillCount: number;
   flagBill: (bill: APBill, reason: string, comment: string) => void;
   addBillFlagComment: (flagId: string, text: string) => void;
   editBillFlagComment: (flagId: string, commentId: string, text: string) => void;
@@ -1352,6 +1355,13 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
   // State collections
   const [availableAPEntities, setAvailableAPEntities] = useState<string[]>(["Ruby's", "TI", "MSDx"]);
   const [apBills, setApBills] = useState<APBill[]>([]);
+  // Which flag belongs to which bill (tolerates amount edits / partial payments; see utils/billFlags.ts).
+  const flagBaseCounts = React.useMemo(() => baseKeyCounts(apBills), [apBills]);
+  const getBillFlag = (bill: APBill) => matchBillFlag(billFlags, bill, flagBaseCounts);
+  const openFlagBillCount = React.useMemo(
+    () => apBills.filter(b => matchBillFlag(billFlags, b, flagBaseCounts)?.status === "open").length,
+    [apBills, billFlags, flagBaseCounts]
+  );
   const [bankAccounts, setBankAccounts] = useState<BankAccount[]>([]);
   const [loans, setLoans] = useState<Loan[]>([]);
   const [arItems, setArItems] = useState<ARItem[]>([]);
@@ -3597,6 +3607,8 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         addCalendarAssignee,
         calendarAssigneesReady,
         billFlags,
+        getBillFlag,
+        openFlagBillCount,
         flagBill,
         addBillFlagComment,
         editBillFlagComment,

@@ -1,12 +1,11 @@
 ﻿import React, { useState, useMemo, useEffect } from "react";
 import { useFinance } from "../../context/FinanceContext";
 import { PageHeader } from "../PageHeader";
-import { APBill, EntityName } from "../../types";
+import { APBill, BillFlag, EntityName } from "../../types";
 import { normalizeEntityName } from "../../services/googleSheetsService";
 import { ENTITY_PARENT, entityMatchesFilter, getEntityHex } from "../../utils/entityColors";
 import { formatCurrency, billRemaining } from "../../utils/formatters";
 import { Search, ChevronDown, ChevronRight, PauseCircle, Eye, AlertTriangle, X, Pencil, Trash2, Download, Flag } from "lucide-react";
-import { flagForBill } from "../../utils/billFlags";
 import { Tooltip } from "../Tooltip";
 import { exportAPBillsCSV } from "../../utils/exportUtils";
 import { AddBillModal } from "../modals/AddBillModal";
@@ -28,6 +27,7 @@ export const APPage: React.FC<{ filterEntityOverride?: EntityName }> = ({ filter
     emailPrefill,
     setEmailPrefill,
     billFlags,
+    getBillFlag,
   } = useFinance() as any;
 
   // Deep-link: open bill modal for the item from global search
@@ -76,7 +76,7 @@ export const APPage: React.FC<{ filterEntityOverride?: EntityName }> = ({ filter
   const [flaggedOpen, setFlaggedOpen] = useState(false);
   const flaggedBills = useMemo(
     () => (apBills as APBill[])
-      .map((b) => ({ b, f: flagForBill(billFlags || [], b) }))
+      .map((b) => ({ b, f: getBillFlag(b) as BillFlag | undefined }))
       .filter((x) => x.f && x.f.status === "open"),
     [apBills, billFlags]
   );
@@ -476,7 +476,7 @@ export const APPage: React.FC<{ filterEntityOverride?: EntityName }> = ({ filter
                               <Eye className={`w-3 h-3 shrink-0 ${isLight ? "text-slate-300" : "text-gray-600"}`} />
                               <span className="truncate font-semibold">{vName}</span>
                               {(() => {
-                                const n = vBills.filter((b) => flagForBill(billFlags || [], b)?.status === "open").length;
+                                const n = vBills.filter((b) => getBillFlag(b)?.status === "open").length;
                                 return n > 0 ? (
                                   <span title={`${n} flagged bill${n > 1 ? "s" : ""}`} className="shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[10px] font-bold">
                                     <Flag className="w-2.5 h-2.5" />{n}

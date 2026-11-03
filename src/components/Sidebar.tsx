@@ -82,11 +82,11 @@ export const Sidebar: React.FC = () => {
     calendarLocalEvents,
     googleCalEvents,
     calSheetEvents,
-    billFlags,
+    openFlagBillCount,
   } = useFinance() as any;
 
-  // Open bill flags (one flag per bill) — shown as a flag chip next to the Accounts Payables badge.
-  const openFlagCount = (billFlags as any[] || []).filter((f: any) => f.status === "open").length;
+  // Bills with an open flag — shown as a flag chip next to the Accounts Payables badge (same count as the AP "Flagged" button).
+  const openFlagCount: number = openFlagBillCount || 0;
 
   const greetingName = getUserGreetingName(userEmail, googleUser?.displayName);
 
