@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Flag, Check, RotateCcw, Pencil } from "lucide-react";
+import { Flag, Check, RotateCcw, Pencil, Trash2 } from "lucide-react";
 import type { APBill, BillFlag } from "../../types";
 import { useFinance } from "../../context/FinanceContext";
 import { FLAG_REASONS, flagForBill } from "../../utils/billFlags";
@@ -67,13 +67,15 @@ const ReasonPicker: React.FC<{
  * pressed (formOpen). Anyone can flag, comment, resolve and reopen.
  */
 export const BillFlagBox: React.FC<{ bill: APBill; isLight: boolean; formOpen: boolean; onCloseForm: () => void }> = ({ bill, isLight, formOpen, onCloseForm }) => {
-  const { billFlags, flagBill, addBillFlagComment, setBillFlagStatus, setBillFlagReason } = useFinance() as any;
+  const { billFlags, flagBill, addBillFlagComment, editBillFlagComment, deleteBillFlagComment, setBillFlagStatus, setBillFlagReason, showConfirm } = useFinance() as any;
   const flag: BillFlag | undefined = flagForBill(billFlags || [], bill);
 
   const [reason, setReason] = useState(FLAG_REASONS[0]);
   const [other, setOther] = useState("");
   const [note, setNote] = useState("");
   const [editing, setEditing] = useState(false);
+  const [editId, setEditId] = useState<string | null>(null);
+  const [editText, setEditText] = useState("");
   const [err, setErr] = useState("");
 
   if (!flag && !formOpen) return null;
@@ -154,8 +156,35 @@ export const BillFlagBox: React.FC<{ bill: APBill; isLight: boolean; formOpen: b
         <div className="flex flex-col">
           {flag.comments.map(c => (
             <div key={c.id} className={`border-t py-1.5 ${isLight ? "border-rose-100" : "border-rose-900/30"}`}>
-              <p className="text-[11px]"><span className="font-bold">{c.author}</span> <span className={isLight ? "text-slate-400" : "text-[#777]"}>{fmtWhen(c.at)}</span></p>
-              <p className={`text-[12px] whitespace-pre-wrap break-words ${isLight ? "text-slate-700" : "text-slate-200"}`}>{c.text}</p>
+              <div className="flex items-center gap-1.5 text-[11px]">
+                <span className="font-bold">{c.author}</span>
+                <span className={isLight ? "text-slate-400" : "text-[#777]"}>{fmtWhen(c.at)}{c.editedAt ? " · edited" : ""}</span>
+                {editId !== c.id && (
+                  <span className="ml-auto flex items-center gap-1">
+                    <button onClick={() => { setEditId(c.id); setEditText(c.text); setErr(""); }} title="Edit comment" aria-label="Edit comment"
+                      className={`p-1 rounded ${isLight ? "text-slate-400 hover:text-rose-600 hover:bg-rose-100" : "text-[#777] hover:text-rose-400 hover:bg-white/5"}`}>
+                      <Pencil className="w-3 h-3" />
+                    </button>
+                    <button onClick={() => showConfirm("Delete this comment?", () => deleteBillFlagComment(flag.id, c.id))} title="Delete comment" aria-label="Delete comment"
+                      className={`p-1 rounded ${isLight ? "text-slate-400 hover:text-red-600 hover:bg-red-100" : "text-[#777] hover:text-red-400 hover:bg-white/5"}`}>
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </span>
+                )}
+              </div>
+              {editId === c.id ? (
+                <div className="flex flex-col gap-1.5 mt-1">
+                  <textarea value={editText} onChange={e => { setEditText(e.target.value); setErr(""); }} rows={2} className={area} />
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => { if (!editText.trim()) { setErr("A comment can't be empty. Delete it instead."); return; } editBillFlagComment(flag.id, c.id, editText); setEditId(null); setErr(""); }}
+                      className="px-3 py-1 rounded-lg text-[11px] font-bold text-white bg-rose-600 hover:bg-rose-700">Save</button>
+                    <button onClick={() => { setEditId(null); setErr(""); }} className={`${ghost} !py-1 !text-[11px]`}>Cancel</button>
+                  </div>
+                </div>
+              ) : (
+                <p className={`text-[12px] whitespace-pre-wrap break-words ${isLight ? "text-slate-700" : "text-slate-200"}`}>{c.text}</p>
+              )}
             </div>
           ))}
         </div>

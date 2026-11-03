@@ -284,6 +284,7 @@ export interface BillFlagComment {
   author: string;
   at: string;   // ISO timestamp
   text: string;
+  editedAt?: string; // set when the comment was edited
 }
 export interface BillFlag {
   id: string;

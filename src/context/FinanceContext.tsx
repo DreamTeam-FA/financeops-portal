@@ -289,6 +289,8 @@ interface FinanceContextType {
   billFlags: BillFlag[];
   flagBill: (bill: APBill, reason: string, comment: string) => void;
   addBillFlagComment: (flagId: string, text: string) => void;
+  editBillFlagComment: (flagId: string, commentId: string, text: string) => void;
+  deleteBillFlagComment: (flagId: string, commentId: string) => void;
   setBillFlagStatus: (flagId: string, status: "open" | "resolved") => void;
   setBillFlagReason: (flagId: string, reason: string) => void;
 
@@ -1175,6 +1177,34 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       console.warn("Bill comment save failed:", err?.message || err);
       showToast("Comment didn't save to the sheet — try again.", "error");
     });
+  };
+
+  const editBillFlagComment = (flagId: string, commentId: string, text: string) => {
+    const t = text.trim();
+    const cur = billFlagsRef.current.find(f => f.id === flagId)?.comments.find(c => c.id === commentId);
+    if (!cur || !t || t === cur.text) return;
+    const next = { ...cur, text: t, editedAt: new Date().toISOString() };
+    setBillFlags(prev => prev.map(f => f.id === flagId ? { ...f, comments: f.comments.map(c => c.id === commentId ? next : c) } : f));
+    const token = getAccessToken();
+    if (!token) { showToast("Reconnect Google to save the edit to the sheet.", "auth-error"); return; }
+    saveBillFlagComment(token, next).catch((err: any) => {
+      console.warn("Bill comment edit failed:", err?.message || err);
+      showToast("Comment edit didn't save to the sheet — try again.", "error");
+    });
+  };
+
+  const deleteBillFlagComment = (flagId: string, commentId: string) => {
+    const cur = billFlagsRef.current.find(f => f.id === flagId)?.comments.find(c => c.id === commentId);
+    if (!cur) return;
+    setBillFlags(prev => prev.map(f => f.id === flagId ? { ...f, comments: f.comments.filter(c => c.id !== commentId) } : f));
+    const token = getAccessToken();
+    if (!token) { showToast("Reconnect Google to save the delete to the sheet.", "auth-error"); return; }
+    saveBillFlagComment(token, cur, true)
+      .then(() => showToast("Comment deleted", "success"))
+      .catch((err: any) => {
+        console.warn("Bill comment delete failed:", err?.message || err);
+        showToast("Comment delete didn't save to the sheet — try again.", "error");
+      });
   };
 
   const setBillFlagStatus = (flagId: string, status: "open" | "resolved") => {
@@ -3569,6 +3599,8 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         billFlags,
         flagBill,
         addBillFlagComment,
+        editBillFlagComment,
+        deleteBillFlagComment,
         setBillFlagStatus,
         setBillFlagReason,
         quickNotes,

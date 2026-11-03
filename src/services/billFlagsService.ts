@@ -17,7 +17,7 @@ import { SHARED_LOGS_SHEET_ID } from "./logsSheetService";
 const FLAGS_TAB = "Bill Flags";
 const COMMENTS_TAB = "Bill Comments";
 const FLAGS_HEADER = ["id", "billKey", "entity", "vendor", "invoiceNo", "amount", "dueDate", "reason", "status", "flaggedBy", "flaggedAt", "resolvedBy", "resolvedAt", "updatedAt"];
-const COMMENTS_HEADER = ["id", "flagId", "author", "at", "text"];
+const COMMENTS_HEADER = ["id", "flagId", "author", "at", "text", "deleted", "editedAt"];
 
 const api = (token: string, path: string, opts?: RequestInit) =>
   fetch(`https://sheets.googleapis.com/v4/spreadsheets/${SHARED_LOGS_SHEET_ID}${path}`, {
@@ -34,7 +34,7 @@ export async function ensureFlagTabs(token: string): Promise<void> {
   const titles: string[] = (meta.sheets || []).map((s: any) => s.properties?.title || "");
   const missing = [
     { title: FLAGS_TAB, header: FLAGS_HEADER, range: "A1:N1" },
-    { title: COMMENTS_TAB, header: COMMENTS_HEADER, range: "A1:E1" },
+    { title: COMMENTS_TAB, header: COMMENTS_HEADER, range: "A1:G1" },
   ].filter(t => !titles.includes(t.title));
   if (missing.length) {
     await api(token, `:batchUpdate`, {
@@ -43,6 +43,13 @@ export async function ensureFlagTabs(token: string): Promise<void> {
     });
     for (const t of missing) {
       await api(token, `/values/${encodeURIComponent(`'${t.title}'!${t.range}`)}?valueInputOption=RAW`, { method: "PUT", body: JSON.stringify({ values: [t.header] }) });
+    }
+  }
+  // The comments tab first shipped with 5 columns; add the "deleted" and "editedAt" headers (F:G) once.
+  if (titles.includes(COMMENTS_TAB)) {
+    const h = await api(token, `/values/${encodeURIComponent(`'${COMMENTS_TAB}'!F1:G1`)}`).then(r => r.json()).catch(() => ({}));
+    if (!(h.values && h.values[0] && h.values[0][0])) {
+      await api(token, `/values/${encodeURIComponent(`'${COMMENTS_TAB}'!F1:G1`)}?valueInputOption=RAW`, { method: "PUT", body: JSON.stringify({ values: [["deleted", "editedAt"]] }) });
     }
   }
   ensured = true;
@@ -58,15 +65,16 @@ export async function readBillFlags(token: string): Promise<BillFlag[]> {
   await ensureFlagTabs(token);
   const [fr, cr] = await Promise.all([
     api(token, `/values/${encodeURIComponent(`'${FLAGS_TAB}'!A:N`)}`).then(r => r.json()),
-    api(token, `/values/${encodeURIComponent(`'${COMMENTS_TAB}'!A:E`)}`).then(r => r.json()),
+    api(token, `/values/${encodeURIComponent(`'${COMMENTS_TAB}'!A:G`)}`).then(r => r.json()),
   ]);
   const comments = new Map<string, BillFlagComment[]>();
   const seenC = new Set<string>();
   ((cr.values || []) as string[][]).slice(1).forEach(r => {
     if (!r || !r[0] || !r[1] || seenC.has(r[0])) return;
     seenC.add(r[0]);
+    if (String(r[5] || "").toUpperCase() === "TRUE") return; // soft-deleted comment
     const list = comments.get(r[1]) || [];
-    list.push({ id: r[0], flagId: r[1], author: r[2] || "", at: r[3] || "", text: r[4] || "" });
+    list.push({ id: r[0], flagId: r[1], author: r[2] || "", at: r[3] || "", text: r[4] || "", editedAt: r[6] || undefined });
     comments.set(r[1], list);
   });
   const latest = new Map<string, string[]>(); // a later row for the same id wins
@@ -96,11 +104,16 @@ export async function saveBillFlag(token: string, flag: BillFlag): Promise<void>
   if (!resp.ok) throw new Error(`Bill flag save failed (HTTP ${resp.status})`);
 }
 
-/** Append one comment to a flag's thread. */
-export async function saveBillFlagComment(token: string, c: BillFlagComment): Promise<void> {
+/** Add a comment to a flag's thread, or update it in place when its id already exists (edit / soft delete). */
+export async function saveBillFlagComment(token: string, c: BillFlagComment, deleted = false): Promise<void> {
   await ensureFlagTabs(token);
-  const resp = await api(token, `/values/${encodeURIComponent(`'${COMMENTS_TAB}'!A:E`)}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, {
-    method: "POST", body: JSON.stringify({ values: [[c.id, c.flagId, c.author, c.at, c.text]] }),
-  });
+  const rowVals = [c.id, c.flagId, c.author, c.at, c.text, deleted ? "TRUE" : "", c.editedAt || ""];
+  const ids = await api(token, `/values/${encodeURIComponent(`'${COMMENTS_TAB}'!A:A`)}`).then(r => r.json());
+  const col: string[][] = ids.values || [];
+  let row = -1;
+  col.forEach((r, i) => { if (i > 0 && r[0] === c.id) row = i + 1; });
+  const resp = row > 0
+    ? await api(token, `/values/${encodeURIComponent(`'${COMMENTS_TAB}'!A${row}:G${row}`)}?valueInputOption=RAW`, { method: "PUT", body: JSON.stringify({ values: [rowVals] }) })
+    : await api(token, `/values/${encodeURIComponent(`'${COMMENTS_TAB}'!A:G`)}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, { method: "POST", body: JSON.stringify({ values: [rowVals] }) });
   if (!resp.ok) throw new Error(`Bill comment save failed (HTTP ${resp.status})`);
 }
