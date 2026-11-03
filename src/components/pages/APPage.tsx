@@ -663,6 +663,8 @@ export const APPage: React.FC<{ filterEntityOverride?: EntityName }> = ({ filter
           </div>
         )}
 
+        {/* Flagged + Duplicates buttons: one spaced row under the filters */}
+        <div className="flex flex-wrap items-center gap-2 mt-2.5">
         {/* Flagged bills button */}
         <button
           onClick={() => setFlaggedOpen((v) => !v)}
@@ -688,6 +690,7 @@ export const APPage: React.FC<{ filterEntityOverride?: EntityName }> = ({ filter
             {duplicateGroups.length} Duplicate{duplicateGroups.length > 1 ? "s" : ""}
           </button>
         )}
+        </div>
       </div>
 
       {/* Main Content */}
@@ -1157,7 +1160,7 @@ export const APPage: React.FC<{ filterEntityOverride?: EntityName }> = ({ filter
 
                     {/* Column headers + Bill rows — scrollable on mobile */}
                     <div className="overflow-x-auto">
-                    <div className="min-w-[480px]">
+                    <div className="min-w-[640px]">
                     <div className={`grid grid-cols-12 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider border-b ${isLight ? "bg-slate-100 text-slate-500 border-slate-200" : "bg-[#222] text-gray-500 border-[#2a2a2a]"}`}>
                       <div className="col-span-3">Vendor</div>
                       <div className="col-span-2 text-right">Amount</div>
@@ -1183,7 +1186,7 @@ export const APPage: React.FC<{ filterEntityOverride?: EntityName }> = ({ filter
                             {bill.status || "unpaid"}
                           </span>
                         </div>
-                        <div className="col-span-2 flex items-center justify-end gap-1.5 overflow-visible">
+                        <div className="col-span-2 flex items-center justify-end gap-3 overflow-visible">
                           {/* View bill: Drive attachment first, fall back to link in remarks/instructions */}
                           {(() => {
                             const b = bill as any;
@@ -1216,14 +1219,14 @@ export const APPage: React.FC<{ filterEntityOverride?: EntityName }> = ({ filter
                           <Tooltip label="Edit bill">
                             <button
                               onClick={() => { setDuplicatesModalOpen(false); setEditingBill(bill); }}
-                              className={`p-1 rounded transition-colors ${isLight ? "text-slate-500 hover:bg-slate-200 hover:text-slate-700" : "text-gray-500 hover:bg-white/10 hover:text-gray-200"}`}
+                              className={`p-1.5 rounded transition-colors ${isLight ? "text-slate-500 hover:bg-slate-200 hover:text-slate-700" : "text-gray-500 hover:bg-white/10 hover:text-gray-200"}`}
                             >
                               <Pencil className="w-3.5 h-3.5" />
                             </button>
                           </Tooltip>
                           {/* Delete */}
                           {deleteConfirmId === bill.id ? (
-                            <div className="flex items-center gap-1 shrink-0">
+                            <div className="flex items-center gap-2 shrink-0">
                               <button
                                 onClick={() => { deleteBill(bill.id); setDeleteConfirmId(null); showToast("Bill deleted", "success", 2500); }}
                                 className="px-1.5 py-0.5 rounded bg-red-500 text-white text-[10px] font-bold hover:bg-red-600 transition-colors whitespace-nowrap"
@@ -1241,7 +1244,7 @@ export const APPage: React.FC<{ filterEntityOverride?: EntityName }> = ({ filter
                             <Tooltip label="Delete bill">
                               <button
                                 onClick={() => setDeleteConfirmId(bill.id)}
-                                className="p-1 rounded text-gray-500 hover:text-red-500 hover:bg-red-500/10 transition-colors"
+                                className="p-1.5 rounded text-gray-500 hover:text-red-500 hover:bg-red-500/10 transition-colors"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
