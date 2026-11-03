@@ -245,6 +245,14 @@ const StepCards: React.FC<{ steps: { text: string }[]; isLight: boolean; accent:
   </div>
 );
 
+// Google Docs image links fail inside <img> (cookies dropped), so load them via the server.
+function workflowImageSrc(src: string): string {
+  if (!/^https:\/\/(docs\.google\.com|lh\d*\.googleusercontent\.com)\//.test(src)) return src;
+  let tok = "";
+  try { tok = localStorage.getItem("google_access_token") || ""; } catch { /* ignore */ }
+  return `/api/workflow-image?u=${encodeURIComponent(src)}${tok ? `&userAccessToken=${encodeURIComponent(tok)}` : ""}`;
+}
+
 // ── Section renderer ──────────────────────────────────────────────────────────
 function renderSec(sec: any, i: number, isLight: boolean, accent: string): React.ReactNode {
   switch (sec.type) {
@@ -321,7 +329,7 @@ function renderSec(sec: any, i: number, isLight: boolean, accent: string): React
         <div key={i} className={`mb-6 rounded-2xl overflow-hidden border ${isLight ? "border-slate-200" : "border-[#1e3457]"}`}
           style={{ boxShadow: isLight ? "0 2px 12px rgba(0,0,0,0.08)" : "none" }}>
           <img
-            src={sec.src}
+            src={workflowImageSrc(sec.src)}
             alt="Workflow screenshot"
             className="max-w-full block"
             style={{ maxHeight: "560px", objectFit: "contain", width: "100%" }}

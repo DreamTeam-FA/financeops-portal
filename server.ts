@@ -6030,6 +6030,31 @@ app.get("/api/workflows", async (req, res) => {
   }
 });
 
+// ── /api/workflow-image — proxies Google Docs image links ────────────────────
+// Docs contentUri links only load as a top-level page; inside <img> the browser
+// drops Google's cookies and the image fails. Fetch it server-side instead.
+app.get("/api/workflow-image", async (req, res) => {
+  try {
+    const u = String((req.query as any).u || "");
+    let parsed: URL;
+    try { parsed = new URL(u); } catch { return res.status(400).send("bad url"); }
+    const okHost = parsed.protocol === "https:" &&
+      (parsed.hostname === "docs.google.com" || /^lh\d*\.googleusercontent\.com$/.test(parsed.hostname));
+    if (!okHost) return res.status(400).send("host not allowed");
+    const token = getEffectiveDriveToken((req.query as any).userAccessToken);
+    let up = await fetch(u, token ? { headers: { Authorization: `Bearer ${token}` } } : undefined);
+    if (!up.ok && token) up = await fetch(u);
+    if (!up.ok) return res.status(502).send(`upstream ${up.status}`);
+    const buf = Buffer.from(await up.arrayBuffer());
+    res.setHeader("Content-Type", up.headers.get("content-type") || "image/png");
+    res.setHeader("Cache-Control", "private, max-age=600");
+    return res.send(buf);
+  } catch (e: any) {
+    console.error("[WorkflowImage]", e?.message || e);
+    return res.status(500).send("error");
+  }
+});
+
 // ── Integration self-test endpoint ───────────────────────────────────────────
 // Called by the portal UI button and by tests/integration/portal.test.ts.
 // Runs a quick series of checks against the server's own stored data.
