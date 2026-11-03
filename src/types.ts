@@ -276,3 +276,28 @@ export type PageRoute =
   | "cc-expenses"
   | "workflows"
   | "workspace-report-tracker";
+
+/** A flag raised on ONE payable bill, with its comment thread. Portal-only (Bill Flags / Bill Comments tabs). */
+export interface BillFlagComment {
+  id: string;
+  flagId: string;
+  author: string;
+  at: string;   // ISO timestamp
+  text: string;
+}
+export interface BillFlag {
+  id: string;
+  billKey: string;   // see utils/billFlags.ts
+  entity: string;
+  vendor: string;
+  invoiceNo: string;
+  amount: number;
+  dueDate: string;
+  reason: string;
+  status: "open" | "resolved";
+  flaggedBy: string;
+  flaggedAt: string; // ISO timestamp
+  resolvedBy?: string;
+  resolvedAt?: string;
+  comments: BillFlagComment[];
+}

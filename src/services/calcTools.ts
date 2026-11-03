@@ -7,7 +7,7 @@
  *   - data  : compact structured facts (sent to the AI as the ONLY allowed source of truth)
  *   - source / asOf : so every answer can say where its numbers came from
  */
-import type { APBill, BankAccount, BankStatement, DashboardNote, ExternalLinkItem, PageRoute } from "../types";
+import type { APBill, BankAccount, BankStatement, BillFlag, DashboardNote, ExternalLinkItem, PageRoute } from "../types";
 import { billRemaining, formatCurrency, parseDueDateToDate, formatDateTimeLocal } from "../utils/formatters";
 import { FAQ, HOWTOS, BREAKAGE } from "../components/pages/HelpPage";
 import { rankHelpDocs, bestExcerpt, type HelpDoc } from "./calcHelpSearch";
@@ -35,6 +35,8 @@ export interface CalcSnapshot {
   events: CalcEvent[];
   quickNotes: DashboardNote[];
   externalLinks: ExternalLinkItem[];
+  /** Flags raised on individual payable bills (with their comment threads). */
+  billFlags?: BillFlag[];
   /** Bank Statements reference table (each bank's Cut-Off Date = its due date). */
   statementTemplates?: Array<{ entity: string; bank: string; cycle?: string; cutOffDate?: string }>;
   /** The portal's shared Activity Log rows [timestamp, user, action, details], read on demand (null = can't read). */
@@ -761,6 +763,21 @@ function notesOpen(s: CalcSnapshot, a: ToolArgs): ToolResult {
     data: { count: open.length, notes: open.slice(0, 20).map(n => ({ title: n.title, category: n.category, member: n.assignedMember || "", created: n.createdAt, preview: String(n.content || "").slice(0, 160) })) } };
 }
 
+/** Bills someone flagged for attention, with the reason and the latest comment. */
+function apFlagged(s: CalcSnapshot, a: ToolArgs): ToolResult {
+  const q = lc(a.query), ent = lc(a.entity);
+  const all = (s.billFlags || []).filter(f => (a.status === "all" || f.status === "open") &&
+    (!ent || lc(f.entity) === ent) && (!q || lc(f.vendor + " " + f.invoiceNo + " " + f.reason).includes(q)));
+  const lines = all.length === 0
+    ? ["No flagged bills" + (q || ent ? " matching that" : "") + "."]
+    : [`**${all.length} flagged bill${all.length === 1 ? "" : "s"}:**`, ...all.slice(0, 15).map(f => {
+        const last = f.comments[f.comments.length - 1];
+        return `• ${f.vendor}${f.invoiceNo ? " #" + f.invoiceNo : ""} — ${formatCurrency(f.amount)}, due ${f.dueDate || "?"} — **${f.reason}** (flagged by ${f.flaggedBy})${f.status === "resolved" ? " · resolved" : ""}${last ? ` · latest: ${last.author}: "${String(last.text).slice(0, 120)}"` : ""}`;
+      })];
+  return { tool: "ap_flagged", title: "Flagged bills", lines, links: AP_LINK, source: "Bill Flags tab (portal)", asOf: asOfText(s),
+    data: { count: all.length, flags: all.slice(0, 25).map(f => ({ vendor: f.vendor, entity: f.entity, invoice: f.invoiceNo, amount: f.amount, due: f.dueDate, reason: f.reason, status: f.status, flaggedBy: f.flaggedBy, comments: f.comments.slice(-5).map(c => ({ by: c.author, text: c.text })) })) } };
+}
+
 function platforms(s: CalcSnapshot, a: ToolArgs): ToolResult {
   const q = lc(a.query);
   const all = s.externalLinks.filter(l => l.category === "platforms");
@@ -939,6 +956,7 @@ export const CALC_TOOLS: Record<string, CalcToolDef> = {
   ap_find_sum:       { description: "Find which bills add up to an exact total (subset-sum): \"which 2 bills total 1347.22\", \"find bills that add up to X\". Exact search over the bills; never guess combinations yourself.", args: "{target: number, count?: number (bills per combination, default 2, max 4), entity?: string, vendor?: string, status?: 'open'(default, then widens to all)|'paid'|'all'}", run: apFindSum },
   cash_coverage:     { description: "Cash on hand vs overdue bills and bills due in the next N days: can we cover them, and the surplus or shortfall.", args: "{days?: number (default 7), entity?: string}", run: cashCoverage },
   calendar:          { description: "Calendar events in a date range (default today through 7 days).", args: "{days?: number, from?: 'YYYY-MM-DD', to?: 'YYYY-MM-DD', assignee?: string, entity?: string, includeDone?: boolean, list?: boolean}", run: calendar },
+  ap_flagged:        { description: "Payable bills that someone flagged for attention (reason + comment thread): \"which bills are flagged\", \"what is the comment on the Alsco flag\".", args: "{query?: string (vendor, invoice # or reason), entity?: string, status?: 'open'(default)|'all'}", run: apFlagged },
   notes_open:        { description: "Open Quick Notes, optionally filtered.", args: "{query?: string, category?: string, member?: string}", run: notesOpen },
   platforms:         { description: "The Platforms Directory: platform names, links and descriptions.", args: "{query?: string}", run: platforms },
   help_search:       { description: "How-to steps, FAQ and fixes from the portal's Help & Reference.", args: "{query: string}", run: helpSearch },
@@ -1040,6 +1058,12 @@ export function routeQuestion(q: string, s: CalcSnapshot): { tool: string; args:
   const base: ToolArgs = entity ? { entity } : {};
   if (/\b(list|show|which|itemi[sz]e|every|each|all of them|all the bills)\b/.test(t)) base.list = true;
   if (/\bbriefing\b|catch me up|what.?s (going on|happening|new)|good morning|summary of today/.test(t)) return [{ tool: "briefing", args: {} }];
+
+  // "which bills are flagged" / "flag comments on alsco"
+  if (/\bflag(?:s|ged)?\b/.test(t) && /\b(bills?|invoices?|payables?|flags?|flagged)\b/.test(t)) {
+    const va = vendorFromQuestion(t, s);
+    return [{ tool: "ap_flagged", args: { ...(entity ? { entity } : {}), ...(!entity && va ? { query: va } : {}), ...(/\b(resolved|all)\b/.test(t) ? { status: "all" } : {}) } }];
+  }
 
   // "find 2 bills that total 1347.22" → exact subset-sum search
   const sumM = t.match(/(?:total(?:s|ing|led)?|add(?:s|ing)? up|sum(?:s)?|equal(?:s|ing)?|come(?:s)? (?:out )?to|make(?:s)? up)\s*(?:to|of|up to)?\s*\$?\s*(\d[\d,]*(?:\.\d{1,2})?)/);

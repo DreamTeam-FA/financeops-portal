@@ -180,10 +180,11 @@ export const CalcWidget: React.FC = () => {
       now: new Date(), lastSyncedAt: lastSyncedAt || null,
       apBills: fin.apBills || [], bankAccounts: fin.bankAccounts || [], bankStatements: fin.bankStatements || [],
       events: uniq, quickNotes: fin.quickNotes || [], externalLinks: fin.externalLinks || [], statementTemplates: fin.statementTemplates || [],
+      billFlags: fin.billFlags || [],
       getPayroll: getPayroll as any, getActivity,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fin.apBills, fin.bankAccounts, fin.bankStatements, fin.calSheetEvents, fin.calendarLocalEvents, fin.googleCalEvents, fin.quickNotes, fin.externalLinks, fin.statementTemplates, lastSyncedAt, open, getPayroll, getActivity]);
+  }, [fin.billFlags, fin.apBills, fin.bankAccounts, fin.bankStatements, fin.calSheetEvents, fin.calendarLocalEvents, fin.googleCalEvents, fin.quickNotes, fin.externalLinks, fin.statementTemplates, lastSyncedAt, open, getPayroll, getActivity]);
 
   const setAvFor = useCallback((s: CalcAvatarState, ms = 0) => {
     clearTimeout(avTimer.current);

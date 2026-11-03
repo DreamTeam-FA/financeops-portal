@@ -5,7 +5,8 @@ import { APBill, EntityName } from "../../types";
 import { normalizeEntityName } from "../../services/googleSheetsService";
 import { ENTITY_PARENT, entityMatchesFilter, getEntityHex } from "../../utils/entityColors";
 import { formatCurrency, billRemaining } from "../../utils/formatters";
-import { Search, ChevronDown, ChevronRight, PauseCircle, Eye, AlertTriangle, X, Pencil, Trash2, Download } from "lucide-react";
+import { Search, ChevronDown, ChevronRight, PauseCircle, Eye, AlertTriangle, X, Pencil, Trash2, Download, Flag } from "lucide-react";
+import { flagForBill } from "../../utils/billFlags";
 import { Tooltip } from "../Tooltip";
 import { exportAPBillsCSV } from "../../utils/exportUtils";
 import { AddBillModal } from "../modals/AddBillModal";
@@ -26,6 +27,7 @@ export const APPage: React.FC<{ filterEntityOverride?: EntityName }> = ({ filter
     setSearchHighlightId,
     emailPrefill,
     setEmailPrefill,
+    billFlags,
   } = useFinance() as any;
 
   // Deep-link: open bill modal for the item from global search
@@ -69,6 +71,15 @@ export const APPage: React.FC<{ filterEntityOverride?: EntityName }> = ({ filter
   const [duplicatesModalOpen, setDuplicatesModalOpen] = useState(false);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const viewingVendorBills = apBills.filter((b) => viewingVendorBillIds.includes(b.id));
+
+  // Flagged bills (one flag per bill; anyone can flag/resolve). The list shows OPEN flags only.
+  const [flaggedOpen, setFlaggedOpen] = useState(false);
+  const flaggedBills = useMemo(
+    () => (apBills as APBill[])
+      .map((b) => ({ b, f: flagForBill(billFlags || [], b) }))
+      .filter((x) => x.f && x.f.status === "open"),
+    [apBills, billFlags]
+  );
 
   // Collapsed state for sub-entity banners
   const [collapsedSections, setCollapsedSections] = useState<{ [key: string]: boolean }>({});
@@ -464,6 +475,14 @@ export const APPage: React.FC<{ filterEntityOverride?: EntityName }> = ({ filter
                             <div className="col-span-7 sm:col-span-5 flex items-center gap-1 min-w-0">
                               <Eye className={`w-3 h-3 shrink-0 ${isLight ? "text-slate-300" : "text-gray-600"}`} />
                               <span className="truncate font-semibold">{vName}</span>
+                              {(() => {
+                                const n = vBills.filter((b) => flagForBill(billFlags || [], b)?.status === "open").length;
+                                return n > 0 ? (
+                                  <span title={`${n} flagged bill${n > 1 ? "s" : ""}`} className="shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[10px] font-bold">
+                                    <Flag className="w-2.5 h-2.5" />{n}
+                                  </span>
+                                ) : null;
+                              })()}
                             </div>
                             {/* Due date — hidden on mobile */}
                             <div className={`hidden sm:block sm:col-span-3 text-center text-[11px] ${isLight ? "text-slate-500" : "text-gray-400"}`}>
@@ -644,6 +663,21 @@ export const APPage: React.FC<{ filterEntityOverride?: EntityName }> = ({ filter
           </div>
         )}
 
+        {/* Flagged bills button */}
+        <button
+          onClick={() => setFlaggedOpen((v) => !v)}
+          title="Bills someone flagged for attention"
+          className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md border transition-colors text-xs font-semibold ${
+            flaggedOpen
+              ? "bg-rose-600 border-rose-600 text-white"
+              : "bg-rose-500/10 border-rose-500/30 text-rose-600 hover:bg-rose-500/20"
+          }`}
+        >
+          <Flag className="w-3.5 h-3.5" />
+          Flagged
+          <span className={`px-1.5 rounded-full text-[10px] font-bold ${flaggedOpen ? "bg-white text-rose-600" : "bg-rose-600 text-white"}`}>{flaggedBills.length}</span>
+        </button>
+
         {/* Duplicates alert button */}
         {duplicateGroups.length > 0 && (
           <button
@@ -658,6 +692,43 @@ export const APPage: React.FC<{ filterEntityOverride?: EntityName }> = ({ filter
 
       {/* Main Content */}
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
+
+        {/* FLAGGED BILLS LIST — one line per flagged invoice; click opens that bill */}
+        {flaggedOpen && (
+          <div className={`rounded-xl border overflow-hidden ${isLight ? "bg-white border-rose-200" : "bg-[#0d111a] border-rose-900/40"}`}>
+            <div className="px-3 py-2 flex items-center justify-between bg-rose-600 text-white text-xs font-bold">
+              <span className="flex items-center gap-1.5"><Flag className="w-3.5 h-3.5" /> Flagged bills ({flaggedBills.length})</span>
+              <button onClick={() => setFlaggedOpen(false)} className="p-0.5 rounded hover:bg-white/20" aria-label="Close flagged list"><X className="w-3.5 h-3.5" /></button>
+            </div>
+            {flaggedBills.length === 0 ? (
+              <p className={`px-3 py-4 text-xs ${isLight ? "text-slate-500" : "text-[#777]"}`}>No open flags. Flag a bill from its detail window.</p>
+            ) : (
+              <div className={`divide-y ${isLight ? "divide-slate-100" : "divide-[#1a2235]"}`}>
+                {flaggedBills.map(({ b, f }) => {
+                  const last = f!.comments[f!.comments.length - 1];
+                  return (
+                    <button
+                      key={b.id}
+                      onClick={() => setViewingVendorBillIds([b.id])}
+                      className={`w-full text-left px-3 py-2 text-[12px] flex flex-col gap-0.5 ${isLight ? "hover:bg-rose-50/60" : "hover:bg-white/5"}`}
+                    >
+                      <span className="flex items-center gap-2 flex-wrap">
+                        <span className="font-bold">{b.vendor}</span>
+                        {b.invoiceNo && <span className={`text-[10px] font-mono px-1.5 rounded ${isLight ? "bg-slate-100 text-slate-500" : "bg-white/10 text-gray-300"}`}>#{b.invoiceNo}</span>}
+                        <span className="text-[10px] font-bold px-1.5 rounded bg-rose-100 text-rose-700 max-w-[200px] truncate">{f!.reason}</span>
+                        <span className="ml-auto font-bold">{formatCurrency(billRemaining(b))}</span>
+                        <span className={`text-[10px] ${isLight ? "text-slate-400" : "text-[#777]"}`}>Due {formatDateStr(b.dueDate)}</span>
+                      </span>
+                      <span className={`text-[11px] truncate ${isLight ? "text-slate-500" : "text-[#888]"}`}>
+                        {last ? <><span className="font-semibold">{last.author}:</span> {last.text}</> : <>Flagged by {f!.flaggedBy}</>}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* DUE TAB */}
         {activeTab === "due" && (

@@ -50,7 +50,8 @@ import {
   PanelLeftOpen,
   Search,
   BookOpen,
-  ClipboardCheck
+  ClipboardCheck,
+  Flag
 } from "lucide-react";
 import { PageRoute, ExternalLinkItem } from "../types";
 
@@ -81,7 +82,11 @@ export const Sidebar: React.FC = () => {
     calendarLocalEvents,
     googleCalEvents,
     calSheetEvents,
+    billFlags,
   } = useFinance() as any;
+
+  // Open bill flags (one flag per bill) — shown as a flag chip next to the Accounts Payables badge.
+  const openFlagCount = (billFlags as any[] || []).filter((f: any) => f.status === "open").length;
 
   const greetingName = getUserGreetingName(userEmail, googleUser?.displayName);
 
@@ -361,6 +366,9 @@ export const Sidebar: React.FC = () => {
               {/* Icon + badge dot (folded) */}
               <span className={`shrink-0 relative ${isActive ? (isLight ? "text-blue-600" : "text-blue-400") : ""}`}>
                 {item.icon}
+                {item.id === "ap" && openFlagCount > 0 && isSidebarFolded && (
+                  <span className="absolute -bottom-1 -right-1 w-[10px] h-[10px] rounded-full bg-rose-600 border border-white" title={`${openFlagCount} flagged`} />
+                )}
                 {showBadge && isSidebarFolded && (
                   <span className={`absolute -top-1 -right-1 min-w-[14px] h-[14px] rounded-full ${item.badgeColor || "bg-red-500"} text-white text-[8px] font-black flex items-center justify-center px-0.5 leading-none`}>
                     {badgeCount > 99 ? "99+" : badgeCount}
@@ -370,6 +378,14 @@ export const Sidebar: React.FC = () => {
               {!isSidebarFolded && (
                 <>
                   <span className="flex-1 text-left truncate">{item.label}</span>
+                  {item.id === "ap" && openFlagCount > 0 && (
+                    <span
+                      title={`${openFlagCount} flagged bill${openFlagCount > 1 ? "s" : ""}`}
+                      className="shrink-0 h-[18px] rounded-full bg-rose-600 text-white text-[10px] font-black flex items-center gap-0.5 px-1.5 leading-none"
+                    >
+                      <Flag className="w-2.5 h-2.5" />{openFlagCount}
+                    </span>
+                  )}
                   {showBadge && (
                     <span
                       title={`${badgeCount} ${item.badgeTitle || "pending"}`}

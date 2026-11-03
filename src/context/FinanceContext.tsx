@@ -18,7 +18,8 @@ import {
   CalendarLocalEvent,
   ExternalLinkItem,
   DashboardNote,
-  HeadleysItem
+  HeadleysItem,
+  BillFlag
 } from "../types";
 import {
   initAuthListener,
@@ -38,6 +39,8 @@ import {
   writeConfigKey,
 } from "../services/configSheetService";
 import { readMemberItems, saveMemberItem } from "../services/memberWorkspaceService";
+import { readBillFlags, saveBillFlag, saveBillFlagComment } from "../services/billFlagsService";
+import { billFlagKey } from "../utils/billFlags";
 import {
   fetchGoogleCalendarEvents,
   fetchCalendarSheetEvents,
@@ -281,6 +284,13 @@ interface FinanceContextType {
   // Logs
   loginLogs: LoginLogEntry[];
   logsSheetId: string | null;
+
+  // Bill flags (per-bill flag + comment thread; portal-only, stored in the shared settings sheet)
+  billFlags: BillFlag[];
+  flagBill: (bill: APBill, reason: string, comment: string) => void;
+  addBillFlagComment: (flagId: string, text: string) => void;
+  setBillFlagStatus: (flagId: string, status: "open" | "resolved") => void;
+  setBillFlagReason: (flagId: string, reason: string) => void;
 
   // Email Scanner → AP/AR prefill
   emailPrefill: {
@@ -1093,6 +1103,105 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     })();
   };
 
+  // ── Bill flags (flag one payable bill + comment thread) ───────────────────────────────────────────────
+  // Portal-only: "Bill Flags" + "Bill Comments" tabs of the shared settings sheet. Anyone can flag, comment, resolve.
+  const [billFlags, setBillFlags] = useState<BillFlag[]>([]);
+  const billFlagsRef = React.useRef<BillFlag[]>([]);
+  billFlagsRef.current = billFlags;
+  const flagsSeenRef = React.useRef<boolean>(false);
+  const flagAuthor = () => (googleUser as any)?.displayName || userEmail || "Someone";
+
+  const loadBillFlags = async () => {
+    const token = getAccessToken();
+    if (!token) return;
+    try {
+      const next = await readBillFlags(token);
+      // After the first load, toast about flags/comments other people added since the last read.
+      if (flagsSeenRef.current) {
+        const me = flagAuthor();
+        const prev = new Map(billFlagsRef.current.map(f => [f.id, f]));
+        for (const f of next) {
+          const old = prev.get(f.id);
+          const label = `${f.vendor}${f.invoiceNo ? ` #${f.invoiceNo}` : ""}`;
+          if (!old && f.status === "open" && f.flaggedBy !== me) showToast(`${f.flaggedBy} flagged ${label}: ${f.reason}`, "info", 6000);
+          else if (old) {
+            const fresh = f.comments.filter(c => !old.comments.some(o => o.id === c.id) && c.author !== me);
+            if (fresh.length) showToast(`${fresh[fresh.length - 1].author} commented on ${label}`, "info", 6000);
+            else if (old.status === "open" && f.status === "resolved" && f.resolvedBy !== me) showToast(`${f.resolvedBy || "Someone"} resolved the flag on ${label}`, "info", 6000);
+          }
+        }
+      }
+      flagsSeenRef.current = true;
+      setBillFlags(next);
+    } catch (err: any) { console.warn("Bill flags load failed:", err?.message || err); }
+  };
+
+  const saveFlagSafe = (flag: BillFlag) => {
+    const token = getAccessToken();
+    if (!token) { showToast("Reconnect Google to save the flag to the sheet.", "auth-error"); return; }
+    saveBillFlag(token, flag).catch((err: any) => {
+      console.warn("Bill flag save failed:", err?.message || err);
+      showToast("Flag change didn't save to the sheet — try again.", "error");
+    });
+  };
+
+  const flagBill = (bill: APBill, reason: string, comment: string) => {
+    const now = new Date().toISOString();
+    const author = flagAuthor();
+    const id = `flag-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const flag: BillFlag = {
+      id, billKey: billFlagKey(bill), entity: String(bill.entity), vendor: bill.vendor, invoiceNo: bill.invoiceNo || "",
+      amount: Number(bill.originalAmount ?? bill.amount ?? 0), dueDate: bill.dueDate || "", reason, status: "open",
+      flaggedBy: author, flaggedAt: now, comments: [],
+    };
+    if (comment.trim()) flag.comments.push({ id: `${id}-c1`, flagId: id, author, at: now, text: comment.trim() });
+    setBillFlags(prev => [...prev, flag]);
+    const token = getAccessToken();
+    if (!token) { showToast("Reconnect Google to save the flag to the sheet.", "auth-error"); return; }
+    saveBillFlag(token, flag)
+      .then(() => flag.comments[0] ? saveBillFlagComment(token, flag.comments[0]) : undefined)
+      .catch((err: any) => { console.warn("Bill flag save failed:", err?.message || err); showToast("Flag didn't save to the sheet — try again.", "error"); });
+    showToast(`Flagged ${bill.vendor}${bill.invoiceNo ? ` #${bill.invoiceNo}` : ""}`, "success");
+  };
+
+  const addBillFlagComment = (flagId: string, text: string) => {
+    const t = text.trim();
+    if (!t) return;
+    const c = { id: `c-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, flagId, author: flagAuthor(), at: new Date().toISOString(), text: t };
+    setBillFlags(prev => prev.map(f => f.id === flagId ? { ...f, comments: [...f.comments, c] } : f));
+    const token = getAccessToken();
+    if (!token) { showToast("Reconnect Google to save the comment to the sheet.", "auth-error"); return; }
+    saveBillFlagComment(token, c).catch((err: any) => {
+      console.warn("Bill comment save failed:", err?.message || err);
+      showToast("Comment didn't save to the sheet — try again.", "error");
+    });
+  };
+
+  const setBillFlagStatus = (flagId: string, status: "open" | "resolved") => {
+    const cur = billFlagsRef.current.find(f => f.id === flagId);
+    if (!cur) return;
+    const next: BillFlag = { ...cur, status, resolvedBy: status === "resolved" ? flagAuthor() : undefined, resolvedAt: status === "resolved" ? new Date().toISOString() : undefined };
+    setBillFlags(prev => prev.map(f => f.id === flagId ? next : f));
+    saveFlagSafe(next);
+    showToast(status === "resolved" ? "Flag resolved" : "Flag reopened", "success");
+  };
+
+  const setBillFlagReason = (flagId: string, reason: string) => {
+    const cur = billFlagsRef.current.find(f => f.id === flagId);
+    if (!cur || !reason.trim()) return;
+    const next = { ...cur, reason: reason.trim() };
+    setBillFlags(prev => prev.map(f => f.id === flagId ? next : f));
+    saveFlagSafe(next);
+  };
+
+  // Pick up flags other people add while this tab stays open.
+  const loadBillFlagsRef = React.useRef(loadBillFlags);
+  loadBillFlagsRef.current = loadBillFlags;
+  useEffect(() => {
+    const t = setInterval(() => { if (document.visibilityState === "visible") loadBillFlagsRef.current(); }, 60_000);
+    return () => clearInterval(t);
+  }, []);
+
   // ── Member workspace items (links / folders / notes in Norlan's, Micah's, … workspace) ─────────────────
   // They live in their own "Member Workspace" tab of the shared settings sheet (the Meeting Notes tab has no
   // columns for a URL, a folder or an owner, so links saved there came back empty and were dropped on refresh).
@@ -1544,6 +1653,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       //            survives Render deploys and is visible to all users.
       //            Also flush any pending log rows that were queued while offline.
       loadMemberItemsFromSheet();
+      loadBillFlagsRef.current();
       readAllConfig(tok).then(cfg => {
         if (cfg.sheetMappings && Array.isArray(cfg.sheetMappings)) {
           // Config sheet has mappings — apply them (authoritative, cross-user)
@@ -3456,6 +3566,11 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         removeCalendarAssignee,
         addCalendarAssignee,
         calendarAssigneesReady,
+        billFlags,
+        flagBill,
+        addBillFlagComment,
+        setBillFlagStatus,
+        setBillFlagReason,
         quickNotes,
         addQuickNote,
         updateQuickNote,

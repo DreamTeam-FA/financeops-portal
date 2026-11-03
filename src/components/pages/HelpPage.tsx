@@ -30,6 +30,10 @@ export const FAQ = [
     a: "Open the AP page, find the bill, and click the green 'Mark Paid' button. A date picker will appear — confirm the payment date and the bill moves to the Paid section and writes back to the sheet immediately.",
   },
   {
+    q: "How do I flag a bill and leave comments?",
+    a: "Open the bill (click its vendor row on Accounts Payables; for a vendor with several bills, open that bill's arrow), then click the rose 'Flag' button next to Put On Hold. Pick a reason (Wrong amount, Duplicate, Missing bill copy, Needs approval, Dispute, or Other and type your own), add an optional comment, and click 'Flag invoice'. Each flag belongs to that one bill only. The bill shows a flag chip with the reason, its vendor row shows a small flag count, the 'Flagged' button in the filter bar lists every open flagged bill (click one to open it), and Accounts Payables in the sidebar shows a rose flag count next to the unpaid badge. Anyone can add comments, edit the reason, resolve, and reopen. Flags and comments are portal-only: they are saved in the 'Bill Flags' and 'Bill Comments' tabs of the shared settings sheet and never written into the bill sheets. Others get a toast when someone flags or comments (the portal checks every minute). If you edit a bill's amount, vendor or due date, its flag no longer matches that bill. Ask Calc 'which bills are flagged' to list them.",
+  },
+  {
     q: "What's the difference between Ruby's, TI, and MSDx tabs?",
     a: "Each tab represents a separate legal entity: Ruby's Pizzeria & Grill, Timm Investments LLC, and Mobile Swallowing Diagnostics. They each have their own column layout in the sheet (see AP Column Maps in the Reference tab), their own bills, and their own vendor metadata.",
   },

@@ -8,6 +8,8 @@ import {
 import { Tooltip } from "../Tooltip";
 import { billRemaining } from "../../utils/formatters";
 import { BillCopyViewerModal } from "./BillCopyViewerModal";
+import { BillFlagBox, BillFlagButton, BillFlagChip } from "./BillFlagBox";
+import { flagForBill } from "../../utils/billFlags";
 
 interface BillDetailsModalProps {
   vendorBills: APBill[];
@@ -439,9 +441,11 @@ const AccordionItem: React.FC<{
   onEdit: () => void;
   onClose: () => void;
 }> = ({ bill, index, isOpen, onToggle, isLight, onEdit, onClose }) => {
-  const { toggleBillStatus, markBillPartial, deleteBill, showConfirm, showDatePicker } = useFinance() as any;
+  const { toggleBillStatus, markBillPartial, deleteBill, showConfirm, showDatePicker, billFlags } = useFinance() as any;
   const accentColor = getEntityColor(bill.entity);
   const overdue = bill.status === "unpaid" && isOverdue(bill.dueDate);
+  const billFlag = flagForBill(billFlags || [], bill);
+  const [flagForm, setFlagForm] = useState(false);
   // For view-bill link detection (same logic as BillDetail)
   const remarks = (bill as any).paymentInstructions || bill.remarks || bill.notes || "";
   const isLink = remarks.startsWith("http");
@@ -519,6 +523,7 @@ const AccordionItem: React.FC<{
 
         {/* Status badge */}
         <StatusBadge status={bill.status} dueDate={bill.dueDate} partialPaid={bill.partialPaid} />
+        <BillFlagChip flag={billFlag} />
 
         {/* Spacer */}
         <span className="flex-1" />
@@ -569,6 +574,7 @@ const AccordionItem: React.FC<{
           <div className={`px-4 py-3 border-t flex flex-col gap-2 ${
             isLight ? "border-slate-100 bg-slate-50" : "border-[#222] bg-[#0d0d0d]"
           }`}>
+            <BillFlagBox bill={bill} isLight={isLight} formOpen={flagForm} onCloseForm={() => setFlagForm(false)} />
             {/* Payment choice / partial input panel */}
             {payMode === "choose" && (
               <div className={`rounded-xl border p-3 flex flex-col gap-2 ${isLight ? "bg-white border-slate-200" : "bg-[#161616] border-[#2a2a2a]"}`}>
@@ -649,6 +655,7 @@ const AccordionItem: React.FC<{
               <PauseCircle className="w-3.5 h-3.5" />
               {bill.status === "hold" ? "Remove Hold" : "Put On Hold"}
             </button>
+            <BillFlagButton bill={bill} isLight={isLight} onClick={() => setFlagForm(true)} />
             {/* If both a Drive copy AND a pasted remarks link exist, show a small icon to access the original source link */}
             {bill.driveViewUrl && isLink && (
               <Tooltip label="View original source link (from remarks)">
@@ -704,6 +711,7 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
   const isLight = theme === "light";
   // For multi-bill: which accordion item is open (-1 = none, auto-open first)
   const [expandedIdx, setExpandedIdx] = useState<number>(-1);
+  const [singleFlagForm, setSingleFlagForm] = useState(false);
   // Single-bill partial payment flow
   const [singlePayMode, setSinglePayMode] = useState<"choose" | "partial-input" | null>(null);
   const [singlePartialAmt, setSinglePartialAmt] = useState("");
@@ -823,6 +831,7 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
             <div className={`px-5 py-3 border-t flex flex-col gap-2 ${
               isLight ? "border-slate-100 bg-slate-50" : "border-[#222] bg-[#0d0d0d]"
             }`}>
+              <BillFlagBox key={singleBill.id} bill={singleBill} isLight={isLight} formOpen={singleFlagForm} onCloseForm={() => setSingleFlagForm(false)} />
               {/* Payment choice panel */}
               {singlePayMode === "choose" && (
                 <div className={`rounded-xl border p-3 flex flex-col gap-2 ${isLight ? "bg-white border-slate-200" : "bg-[#161616] border-[#2a2a2a]"}`}>
@@ -901,6 +910,7 @@ export const BillDetailsModal: React.FC<BillDetailsModalProps> = ({
                 <PauseCircle className="w-3.5 h-3.5" />
                 {singleBill.status === "hold" ? "Remove Hold" : "Put On Hold"}
               </button>
+              <BillFlagButton bill={singleBill} isLight={isLight} onClick={() => setSingleFlagForm(true)} />
               <button
                 onClick={handleSingleEdit}
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-semibold border transition-all ml-auto ${
