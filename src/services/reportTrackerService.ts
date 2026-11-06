@@ -679,6 +679,18 @@ export async function readChecks(token: string): Promise<Record<string, CheckRow
   return parseChecks(await readRange(token, TRACKER_SHEET_ID, `${CHECKS}!A2:F`));
 }
 
+/**
+ * Add rows below the last row that has a key in column A, with an explicit-range PUT.
+ * Do NOT use values:append here: it guesses the "table" to append to, and one stray cell in
+ * another column (for example a note written into column F) makes it write the new rows
+ * shifted to that column, where the portal can no longer read them.
+ */
+async function appendRowsAt(token: string, tab: string, lastCol: string, rows: any[][], keyCol: string[][]): Promise<void> {
+  const n = keyCol.length + 2;
+  const range = `${tab}!A${n}:${lastCol}${n + rows.length - 1}`;
+  await gfetch(token, `${S}/${TRACKER_SHEET_ID}/values/${q(range)}?valueInputOption=RAW`, { method: "PUT", body: JSON.stringify({ values: rows }) });
+}
+
 export async function writeCheck(token: string, periodKey: string, stepKey: string, done: boolean, by: string): Promise<void> {
   await ensureTrackerTabs(token);
   const now = new Date().toISOString();
@@ -690,7 +702,7 @@ export async function writeCheck(token: string, periodKey: string, stepKey: stri
     const n = idx + 2;
     await gfetch(token, `${S}/${TRACKER_SHEET_ID}/values/${q(`${CHECKS}!A${n}:F${n}`)}?valueInputOption=RAW`, { method: "PUT", body: JSON.stringify({ values: [row] }) });
   } else {
-    await gfetch(token, `${S}/${TRACKER_SHEET_ID}/values/${q(`${CHECKS}!A:F`)}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, { method: "POST", body: JSON.stringify({ values: [row] }) });
+    await appendRowsAt(token, CHECKS, "F", [row], keys);
   }
   // best-effort audit trail
   gfetch(token, `${S}/${TRACKER_SHEET_ID}/values/${q(`${LOG}!A:E`)}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, {
@@ -705,9 +717,7 @@ export async function writeAutoConfirmations(token: string, items: Confirmation[
   await ensureTrackerTabs(token);
   const now = new Date().toISOString();
   const rows = items.map(i => [i.periodKey, `${AUTO_PREFIX}${i.step}`, true, now, "auto-check", ""]);
-  await gfetch(token, `${S}/${TRACKER_SHEET_ID}/values/${q(`${CHECKS}!A:F`)}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, {
-    method: "POST", body: JSON.stringify({ values: rows }),
-  });
+  await appendRowsAt(token, CHECKS, "F", rows, await readRange(token, TRACKER_SHEET_ID, `${CHECKS}!A2:A`));
 }
 
 // ─── Tracker sheet: tasks ────────────────────────────────────────────────────
@@ -748,20 +758,16 @@ export function trackedPeriods(checks: Record<string, CheckRow>): Set<string> {
   return out;
 }
 
-async function taskRowIndex(token: string, id: string): Promise<number> {
-  const ids = await readRange(token, TRACKER_SHEET_ID, `${TASKS}!A2:A`);
-  return ids.findIndex(r => r[0] === id);
-}
-
 export async function writeTask(token: string, t: TaskItem, by: string, deleted = false): Promise<void> {
   await ensureTrackerTabs(token);
   const row = [t.id, t.title, t.due, t.done, t.notes, deleted, new Date().toISOString(), by];
-  const idx = await taskRowIndex(token, t.id);
+  const ids = await readRange(token, TRACKER_SHEET_ID, `${TASKS}!A2:A`);
+  const idx = ids.findIndex(r => r[0] === t.id);
   if (idx >= 0) {
     const n = idx + 2;
     await gfetch(token, `${S}/${TRACKER_SHEET_ID}/values/${q(`${TASKS}!A${n}:H${n}`)}?valueInputOption=RAW`, { method: "PUT", body: JSON.stringify({ values: [row] }) });
   } else {
-    await gfetch(token, `${S}/${TRACKER_SHEET_ID}/values/${q(`${TASKS}!A:H`)}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, { method: "POST", body: JSON.stringify({ values: [row] }) });
+    await appendRowsAt(token, TASKS, "H", [row], ids);
   }
 }
 
