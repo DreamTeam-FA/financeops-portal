@@ -6,7 +6,7 @@ import * as XLSX from "xlsx";
 import { createServer as createViteServer } from "vite";
 import { fetchFullLiveDataset } from "./src/services/liveSheetsFetcher";
 import { manilaToday, fmtStmtDate, parseCutOffDay, planStatementActions, dueNextWeek } from "./src/utils/statementSchedule";
-import { writeSingleAPBill, writeBillDriveUrl, writeSingleBankAccount } from "./src/services/googleSheetsService";
+import { writeSingleAPBill, writeBillDriveUrl, writeSingleBankAccount, resolveBillRowForLink } from "./src/services/googleSheetsService";
 import {
   getRawData as fourYrGetRawData,
   getMasterListWeeks as fourYrGetWeeks,
@@ -1208,62 +1208,71 @@ app.post("/api/drive/upload-bill", async (req, res) => {
     const buffer = Buffer.from(imageBase64, "base64");
     const stream = Readable.from(buffer);
 
-    const uploaded = await drive.files.create({
-      requestBody: { name: fileName, parents: [folderId] },
-      media: { mimeType: mimeType || "image/jpeg", body: stream },
-      fields: "id,webViewLink,name",
+    // Retrying an upload (failed attempt, re-attach) must not pile up duplicate files: if a file with this exact
+    // name already sits in the target folder, replace its content instead of creating another one.
+    const existing = await drive.files.list({
+      q: `name='${fileName.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}' and '${folderId}' in parents and trashed=false`,
+      fields: "files(id)", spaces: "drive", pageSize: 1,
     });
+    const existingId = existing.data.files?.[0]?.id as string | undefined;
+    const uploaded = existingId
+      ? await drive.files.update({
+          fileId: existingId,
+          media: { mimeType: mimeType || "image/jpeg", body: stream },
+          fields: "id,webViewLink,name",
+        })
+      : await drive.files.create({
+          requestBody: { name: fileName, parents: [folderId] },
+          media: { mimeType: mimeType || "image/jpeg", body: stream },
+          fields: "id,webViewLink,name",
+        });
 
     const fileId   = uploaded.data.id as string;
     const viewUrl  = uploaded.data.webViewLink as string;
 
-    // Make readable by anyone with the link (so portal can open it)
-    await drive.permissions.create({
-      fileId,
-      requestBody: { role: "reader", type: "anyone" },
-    });
+    // Make readable by anyone with the link (so portal can open it). The shared folder already grants this by
+    // inheritance, so a failure here (e.g. a Workspace sharing policy) must NOT fail the whole upload — that left an
+    // uploaded file with no link on the bill, and the retry uploaded a second copy.
+    try {
+      await drive.permissions.create({ fileId, requestBody: { role: "reader", type: "anyone" } });
+    } catch (permErr: any) {
+      console.warn("[DriveUpload] could not set link sharing (relying on folder sharing):", permErr?.message);
+    }
 
     // THE LAW: persist driveViewUrl to the source Google Sheet so it survives deploys.
-    // Also update the in-memory JSON so the response is immediately accurate.
+    // The link is written ONLY to a row verified against the sheet itself (vendor + due date + invoice #). The row
+    // number the browser sends is a hint, never trusted on its own: a drifted/stale number used to put one bill's
+    // link on its neighbour (Cozzini Bros rows 297/298 shared one file). No unique match → nothing is written here
+    // (a brand-new bill that is not in the sheet yet gets its link when the client appends the bill row).
+    let linkWritten = false;
+    let linkNote = "";
     try {
-      const stored = getStoredData();
-      const n = (s: string) => (s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-      // Prefer exact row match (billRow passed by client) — unambiguous and fast.
-      // Fall back to metadata match with amount as tiebreaker to avoid attaching
-      // to the wrong bill when multiple bills share vendor + entity + empty invoiceNo.
       const billRowNum = billRow ? Number(billRow) : 0;
-      const targetBill = (stored.ap || []).find((b: any) => {
-        if (!b.entity || b.entity !== entity) return false;
-        // Exact row hit (client always sends billRow now for existing bills)
-        if (billRowNum && b.row === billRowNum) return true;
-        // Metadata match — require vendor; use dueDate, invoiceNo, amount as filters
-        if (n(b.vendor) !== n(vendor || "")) return false;
-        if (dueDate    && b.dueDate !== dueDate) return false;
-        if (invoiceNo  && b.invoiceNo && b.invoiceNo !== invoiceNo) return false;
-        // Amount tiebreaker: if both sides have it, they must be within $0.01
-        if (amount != null && b.amount != null && Math.abs(Number(b.amount) - Number(amount)) > 0.01) return false;
-        return true;
-      });
-      if (targetBill) {
-        targetBill.driveViewUrl  = viewUrl;
-        targetBill.driveFileName = fileName;
-        saveStoredData(stored);
-        const rowToWrite = billRowNum || targetBill.row;
-        if (rowToWrite && viewUrl) {
-          writeBillDriveUrl(rowToWrite, targetBill.entity, viewUrl, AP_SPREADSHEET_ID, userAccessToken)
-            .catch((e: any) => console.warn("[DriveUpload] sheet write failed:", e?.message));
-          console.log(`[DriveUpload] driveViewUrl written to sheet row ${rowToWrite} for ${targetBill.vendor}`);
-        } else {
-          console.log(`[DriveUpload] ${targetBill.vendor} has no sheet row yet — URL saved to JSON; will flush on next Pull Live`);
-        }
+      const match = await resolveBillRowForLink(
+        entity || "Other", billRowNum || undefined,
+        { vendor: vendor || "", invoiceNo, dueDate, amount },
+        AP_SPREADSHEET_ID, userAccessToken
+      );
+      if (match.row && viewUrl) {
+        await writeBillDriveUrl(match.row, entity, viewUrl, AP_SPREADSHEET_ID, userAccessToken);
+        linkWritten = true;
+        console.log(`[DriveUpload] link written to ${entity} row ${match.row} (${match.how}) for ${vendor}`);
+        // keep the server JSON cache in step with what the sheet now says
+        const stored = getStoredData();
+        const tb = (stored.ap || []).find((b: any) => b.entity === entity && b.row === match.row);
+        if (tb) { tb.driveViewUrl = viewUrl; tb.driveFileName = fileName; saveStoredData(stored); }
       } else {
-        console.log("[DriveUpload] bill not found in stored data — driveViewUrl not written to sheet (will appear after next Pull Live)");
+        linkNote = match.how === "ambiguous"
+          ? "More than one bill matches this vendor/due date/invoice — the link was NOT written. Attach it from the bill itself."
+          : "Bill not found in the sheet yet — the link is saved with the bill when it is added.";
+        console.warn(`[DriveUpload] link not written (${match.how}) for ${entity} / ${vendor} / ${invoiceNo || "-"} / ${dueDate}`);
       }
     } catch (saveErr: any) {
+      linkNote = "Could not write the link to the sheet: " + (saveErr?.message || "error");
       console.warn("[DriveUpload] failed to persist driveViewUrl:", saveErr?.message);
     }
 
-    return res.json({ ok: true, fileId, viewUrl, fileName });
+    return res.json({ ok: true, fileId, viewUrl, fileName, folderPath: pathSegments.join("/"), linkWritten, linkNote });
   } catch (e: any) {
     console.error("[DriveUpload]", e?.message || e);
     return res.status(502).json({ error: "Drive upload failed", details: e?.message });

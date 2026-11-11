@@ -261,10 +261,13 @@ interface TableProps {
   onDelete: (id: string) => void;
   getEntityBadge: (entity: string) => string;
   cleanBankName: (bankName: string, entity: string) => string;
+  /** Cut-Off Date sort: "" = default order, "asc" = earliest cut-off first, "desc" = latest first. */
+  cutOffSort?: "" | "asc" | "desc";
+  onCutOffSort?: () => void;
 }
 
 const StatementTable: React.FC<TableProps> = ({
-  entries, isLight, showCutOff, onToggle, onEdit, onDelete, getEntityBadge, cleanBankName,
+  entries, isLight, showCutOff, onToggle, onEdit, onDelete, getEntityBadge, cleanBankName, cutOffSort = "", onCutOffSort,
 }) => {
   if (entries.length === 0) return null;
 
@@ -346,7 +349,20 @@ const StatementTable: React.FC<TableProps> = ({
               <th className="p-3 whitespace-nowrap">Statement Cycle</th>
               <th className="p-3 whitespace-nowrap hidden sm:table-cell">Remarks / Details</th>
               <th className="p-3 whitespace-nowrap">Statement Date</th>
-              {showCutOff && <th className="p-3 whitespace-nowrap">Cut-Off Date</th>}
+              {showCutOff && (
+                <th className="p-3 whitespace-nowrap" aria-sort={cutOffSort === "asc" ? "ascending" : cutOffSort === "desc" ? "descending" : "none"}>
+                  {onCutOffSort ? (
+                    <button
+                      onClick={onCutOffSort}
+                      title="Sort by Cut-Off Date (click again to reverse, once more to clear)"
+                      className={`inline-flex items-center gap-1 font-semibold hover:underline ${cutOffSort ? (isLight ? "text-blue-700" : "text-blue-400") : ""}`}
+                    >
+                      Cut-Off Date
+                      <span aria-hidden="true" className="text-[10px]">{cutOffSort === "asc" ? "▲" : cutOffSort === "desc" ? "▼" : "↕"}</span>
+                    </button>
+                  ) : "Cut-Off Date"}
+                </th>
+              )}
               <th className="p-3 whitespace-nowrap">Downloaded</th>
               <th className="p-3 whitespace-nowrap hidden sm:table-cell">Timestamp</th>
               <th className="p-3 whitespace-nowrap">Actions</th>
@@ -422,6 +438,15 @@ export const BankStatementsPage: React.FC = () => {
   const [selectedBank,      setSelectedBank]       = useState<string>("ALL");
   const [selectedEntity,    setSelectedEntity]     = useState<string>("ALL");
   const [isLegacyExpanded,  setIsLegacyExpanded]  = useState(false); // collapsed by default
+  // Sort of the Statement Tracker list by Cut-Off Date ("" = the original order). Remembered per browser.
+  const [cutOffSort, setCutOffSortState] = useState<"" | "asc" | "desc">(() => {
+    try { const v = localStorage.getItem("financeops_stmt_cutoff_sort"); return v === "asc" || v === "desc" ? v : ""; } catch { return ""; }
+  });
+  const setCutOffSort = (v: "" | "asc" | "desc") => {
+    setCutOffSortState(v);
+    try { localStorage.setItem("financeops_stmt_cutoff_sort", v); } catch { /* ignore */ }
+  };
+  const cycleCutOffSort = () => setCutOffSort(cutOffSort === "" ? "asc" : cutOffSort === "asc" ? "desc" : "");
 
   const isLight = theme === "light";
 
@@ -509,8 +534,23 @@ export const BankStatementsPage: React.FC = () => {
     });
 
   /* ── Sort: pending first (alpha bank), then downloaded (by entity) ── */
+  const cutOffTime = (s: any): number => {
+    const raw = String(s.cutOffDate || "");
+    if (!raw) return NaN;
+    const t = new Date(raw.includes("T") ? raw : raw + "T00:00:00").getTime();
+    return t;
+  };
   const sortEntries = (entries: any[]): any[] =>
     [...entries].sort((a, b) => {
+      // Cut-Off Date sort (only entries that have a cut-off date; others keep the default order, after the dated ones)
+      if (cutOffSort) {
+        const ta = cutOffTime(a), tb = cutOffTime(b);
+        const na = isNaN(ta), nb = isNaN(tb);
+        if (na !== nb) return na ? 1 : -1;
+        if (!na && ta !== tb) return cutOffSort === "asc" ? ta - tb : tb - ta;
+        if (a.downloaded !== b.downloaded) return a.downloaded ? 1 : -1;
+        return cleanBankName(a.bankName, a.entity).localeCompare(cleanBankName(b.bankName, b.entity));
+      }
       if (a.downloaded !== b.downloaded) return a.downloaded ? 1 : -1;
       if (!a.downloaded) {
         return cleanBankName(a.bankName, a.entity).localeCompare(cleanBankName(b.bankName, b.entity));
@@ -613,6 +653,16 @@ export const BankStatementsPage: React.FC = () => {
               <select value={selectedEntity} onChange={(e) => setSelectedEntity(e.target.value)} className={selectCls}>
                 <option value="ALL">All Entities</option>
                 {availableEntities.map((e) => <option key={e} value={e}>{e}</option>)}
+              </select>
+            </div>
+
+            {/* Sort by Cut-Off Date */}
+            <div className="flex items-center gap-1.5">
+              <span className={`text-xs font-semibold ${isLight ? "text-slate-500" : "text-[#888]"}`}>Sort:</span>
+              <select value={cutOffSort} onChange={(e) => setCutOffSort(e.target.value as "" | "asc" | "desc")} className={selectCls} title="Order the Statement Tracker list by Cut-Off Date">
+                <option value="">Default</option>
+                <option value="asc">Cut-Off Date: earliest first</option>
+                <option value="desc">Cut-Off Date: latest first</option>
               </select>
             </div>
           </div>
@@ -740,6 +790,8 @@ export const BankStatementsPage: React.FC = () => {
               onDelete={handleDelete}
               getEntityBadge={getEntityBadge}
               cleanBankName={cleanBankName}
+              cutOffSort={cutOffSort}
+              onCutOffSort={cycleCutOffSort}
             />
           )}
         </div>

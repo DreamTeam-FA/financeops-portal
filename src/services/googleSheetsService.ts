@@ -1270,6 +1270,53 @@ export const writeBillDriveUrl = async (
   );
 };
 
+export interface BillRowMatch {
+  /** Relative bill row (same coordinate as APBill.row), or null when no single row matches. */
+  row: number | null;
+  how: "claimed" | "found" | "ambiguous" | "none";
+}
+
+/**
+ * Decide which sheet row a bill-copy link may be written to. Never trusts a row number on its own: the claimed row is
+ * used only if that row's vendor + due date (+ invoice # when given) match the bill; otherwise the tab is searched and a
+ * row is returned only when EXACTLY ONE row matches. Guards against writing a link onto a neighbouring bill when row
+ * numbers drift (inserted/removed rows, stale client data) — see the Cozzini Bros double-link found 2026-11-12.
+ */
+export const resolveBillRowForLink = async (
+  entity: string,
+  claimedRow: number | undefined,
+  meta: { vendor: string; invoiceNo?: string; dueDate?: string; amount?: number | null },
+  spreadsheetId: string,
+  accessToken: string
+): Promise<BillRowMatch> => {
+  const map = getAPColMap(entity);
+  const rows = await fetchSheetValues(spreadsheetId, map.dataRange, accessToken);
+  const norm = (s: any) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const wantVendor = norm(meta.vendor);
+  const wantInv = norm(meta.invoiceNo);
+  const wantDue = meta.dueDate ? parseDateVal(meta.dueDate) : "";
+  const wantAmt = meta.amount != null ? Number(meta.amount) : NaN;
+  const amountOf = (r: any[]) => Number(String(r[map.amount] ?? "").replace(/[^0-9.\-]/g, ""));
+  const matches = (r: any[] | undefined): boolean => {
+    if (!r || !wantVendor || norm(r[map.vendor]) !== wantVendor) return false;
+    if (wantDue && parseDateVal(r[map.dueDate]) !== wantDue) return false;
+    if (wantInv && norm(r[map.invoiceNo]) !== wantInv) return false;
+    return true;
+  };
+  let cands: number[] = [];
+  rows.forEach((r, i) => { if (matches(r)) cands.push(i + 1); });
+  const amtOk = (n: number) => isNaN(wantAmt) || Math.abs(amountOf(rows[n - 1]) - wantAmt) < 0.01;
+  // The claimed row is accepted when it matches AND (the amount agrees OR it is the only row that matches at all —
+  // a partial payment lowers the amount, so amount alone must not veto a unique match).
+  if (claimedRow && cands.includes(claimedRow) && (amtOk(claimedRow) || cands.length === 1)) return { row: claimedRow, how: "claimed" };
+  if (cands.length > 1) {
+    const byAmt = cands.filter(amtOk);
+    if (byAmt.length >= 1) cands = byAmt;
+  }
+  if (cands.length === 1) return { row: cands[0], how: "found" };
+  return { row: null, how: cands.length > 1 ? "ambiguous" : "none" };
+};
+
 // Write ONE bill to its exact sheet row — touches only that row, nothing else
 export const writeSingleAPBill = async (
   bill: APBill,
