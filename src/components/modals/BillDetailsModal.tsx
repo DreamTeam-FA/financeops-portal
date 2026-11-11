@@ -234,6 +234,7 @@ const BillDetail: React.FC<{
                 fileName={bill.driveFileName}
                 vendor={bill.vendor}
                 accentColor={accentColor}
+                bill={{ entity: bill.entity, vendor: bill.vendor, invoiceNo: bill.invoiceNo, dueDate: bill.dueDate }}
                 onClose={() => setShowCopyModal(false)}
               />
             )}

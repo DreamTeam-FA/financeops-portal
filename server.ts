@@ -7,6 +7,7 @@ import { createServer as createViteServer } from "vite";
 import { fetchFullLiveDataset } from "./src/services/liveSheetsFetcher";
 import { manilaToday, fmtStmtDate, parseCutOffDay, planStatementActions, dueNextWeek } from "./src/utils/statementSchedule";
 import { writeSingleAPBill, writeBillDriveUrl, writeSingleBankAccount, resolveBillRowForLink } from "./src/services/googleSheetsService";
+import { billCopyFileName, billCopyFolderSegments, extFromMime } from "./src/utils/billCopyNaming";
 import {
   getRawData as fourYrGetRawData,
   getMasterListWeeks as fourYrGetWeeks,
@@ -1182,50 +1183,24 @@ app.post("/api/drive/upload-bill", async (req, res) => {
 
   try {
     // Determine folder path: FinanceOps Portal / {year} / {entity} / [{subCompany}] / {month}
-    const now = new Date();
-    const dateRef = dueDate ? new Date(dueDate) : now;
-    const year = String(dateRef.getFullYear());
-    const FULL_MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
-    const month = FULL_MONTHS[dateRef.getMonth()];
-    const entityFolder = (entity || "Other").replace(/[/\\:*?"<>|]/g, "-");
-
-    // Build path segments — insert subCompany between entity and month when present (TI)
-    const pathSegments = subCompany
-      ? [year, entityFolder, subCompany, month]
-      : [year, entityFolder, month];
-
+    // Folder path and file name come from the shared helper (src/utils/billCopyNaming.ts), the same one the
+    // Bill Copy viewer uses for downloads: {Entity}_{Vendor}_{InvoiceNo}_{YYYY-MM-DD}.{ext}
+    const meta = { entity, vendor, invoiceNo, dueDate, subCompany };
+    const pathSegments = billCopyFolderSegments(meta);
     const folderId = await ensurePath(drive, pathSegments);
+    const fileName = billCopyFileName(meta, extFromMime(mimeType));
 
-    // Build file name
-    const safeVendor  = (vendor   || "Unknown").replace(/[/\\:*?"<>|]/g, "-").trim().replace(/\s+/g, "_");
-    const safeInvNo   = (invoiceNo|| "").replace(/[/\\:*?"<>|]/g, "-").trim().replace(/\s+/g, "_");
-    const dateStr     = dueDate ? dueDate.replace(/\//g, "-") : now.toISOString().split("T")[0];
-    const ext         = mimeType === "application/pdf" ? "pdf" : (mimeType?.split("/")[1] || "jpg");
-    const fileName    = [entityFolder, safeVendor, safeInvNo, dateStr].filter(Boolean).join("_") + "." + ext;
-
-    // Upload
+    // Upload. Always a NEW file: two different bills can legitimately share a name (same vendor, no invoice #, same
+    // due date), so a same-named file must never be overwritten.
     const { Readable } = await import("stream");
     const buffer = Buffer.from(imageBase64, "base64");
     const stream = Readable.from(buffer);
 
-    // Retrying an upload (failed attempt, re-attach) must not pile up duplicate files: if a file with this exact
-    // name already sits in the target folder, replace its content instead of creating another one.
-    const existing = await drive.files.list({
-      q: `name='${fileName.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}' and '${folderId}' in parents and trashed=false`,
-      fields: "files(id)", spaces: "drive", pageSize: 1,
+    const uploaded = await drive.files.create({
+      requestBody: { name: fileName, parents: [folderId] },
+      media: { mimeType: mimeType || "image/jpeg", body: stream },
+      fields: "id,webViewLink,name",
     });
-    const existingId = existing.data.files?.[0]?.id as string | undefined;
-    const uploaded = existingId
-      ? await drive.files.update({
-          fileId: existingId,
-          media: { mimeType: mimeType || "image/jpeg", body: stream },
-          fields: "id,webViewLink,name",
-        })
-      : await drive.files.create({
-          requestBody: { name: fileName, parents: [folderId] },
-          media: { mimeType: mimeType || "image/jpeg", body: stream },
-          fields: "id,webViewLink,name",
-        });
 
     const fileId   = uploaded.data.id as string;
     const viewUrl  = uploaded.data.webViewLink as string;

@@ -53,7 +53,7 @@ export const APPage: React.FC<{ filterEntityOverride?: EntityName }> = ({ filter
 
   const isLight = theme === "light";
 
-  const [viewingCopy, setViewingCopy] = useState<{ url: string; fileName?: string; vendor?: string; accentColor?: string } | null>(null);
+  const [viewingCopy, setViewingCopy] = useState<{ url: string; fileName?: string; vendor?: string; accentColor?: string; bill?: { entity?: string; vendor?: string; invoiceNo?: string; dueDate?: string } } | null>(null);
   const [activeTab, setActiveTab] = useState<"due" | "paid" | "summary" | "aging">("due");
   const [showMoreFilters, setShowMoreFilters] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
@@ -1115,6 +1115,7 @@ export const APPage: React.FC<{ filterEntityOverride?: EntityName }> = ({ filter
           fileName={viewingCopy.fileName}
           vendor={viewingCopy.vendor}
           accentColor={viewingCopy.accentColor}
+          bill={viewingCopy.bill}
           onClose={() => setViewingCopy(null)}
         />
       )}
@@ -1199,7 +1200,7 @@ export const APPage: React.FC<{ filterEntityOverride?: EntityName }> = ({ filter
                               return (
                                 <Tooltip label="View saved bill copy">
                                   <button
-                                    onClick={() => setViewingCopy({ url: b.driveViewUrl, fileName: b.driveFileName, vendor: b.vendor, accentColor: getEntityHex(b.entity) })}
+                                    onClick={() => setViewingCopy({ url: b.driveViewUrl, fileName: b.driveFileName, vendor: b.vendor, accentColor: getEntityHex(b.entity), bill: { entity: b.entity, vendor: b.vendor, invoiceNo: b.invoiceNo, dueDate: b.dueDate } })}
                                     className={btnClass}
                                   >
                                     <Eye className="w-3 h-3" /> Bill Copy

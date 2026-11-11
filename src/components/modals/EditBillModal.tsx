@@ -406,6 +406,7 @@ export const EditBillModal: React.FC<EditBillModalProps> = ({ bill, isOpen, onCl
                 url={bill.driveViewUrl}
                 fileName={bill.driveFileName}
                 vendor={bill.vendor}
+                bill={{ entity: bill.entity, vendor: bill.vendor, invoiceNo: bill.invoiceNo, dueDate: bill.dueDate }}
                 onClose={() => setShowCopyModal(false)}
               />
             )}

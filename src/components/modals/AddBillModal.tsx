@@ -306,6 +306,7 @@ export const AddBillModal: React.FC<AddBillModalProps> = ({ isOpen, onClose, def
           dueDate:   saved.dueDate,
           amount:    saved.amount,
           billRow:   (saved as any).row || undefined,
+          subCompany: (saved as any).company || undefined,
           userAccessToken: localStorage.getItem("google_access_token") || "",
         }),
       });
@@ -394,6 +395,7 @@ export const AddBillModal: React.FC<AddBillModalProps> = ({ isOpen, onClose, def
             invoiceNo: invoiceNo || undefined,
             dueDate,
             amount: parseFloat(amount) || 0,
+            subCompany: isTI ? subCompany : undefined,
             userAccessToken: localStorage.getItem("google_access_token") || "",
           }),
         });
