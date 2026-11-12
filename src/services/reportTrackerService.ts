@@ -1291,9 +1291,21 @@ export function reminderItems(now: number, checks: Record<string, CheckRow>, aut
   return out.sort((a, b) => rank(a.status) - rank(b.status) || a.cycle.deadline - b.cycle.deadline);
 }
 
+/**
+ * The Slack check writes review tasks with id `rev-<period_key>-<step_key>` and never closes them itself.
+ * Once that step is ticked in Checks (by a person or confirmed by the check), the task no longer applies,
+ * so it must not keep popping up.
+ */
+export function reviewTaskSettled(taskId: string, checks: Record<string, CheckRow>): boolean {
+  const m = /^rev-(.+)-([a-z_]+)$/.exec(taskId);
+  if (!m) return false;
+  const row = checks[`${m[1]}|${m[2]}`];
+  return !!row && row.done;
+}
+
 /** Open tasks/reminders for the pop-up: not done, soonest due first (no due date last). */
-export function reminderTasks(tasks: TaskItem[]): TaskItem[] {
-  return tasks.filter(t => !t.done && t.title.trim())
+export function reminderTasks(tasks: TaskItem[], checks: Record<string, CheckRow> = {}): TaskItem[] {
+  return tasks.filter(t => !t.done && t.title.trim() && !reviewTaskSettled(t.id, checks))
     .sort((x, y) => (x.due || "9999-99-99").localeCompare(y.due || "9999-99-99"));
 }
 

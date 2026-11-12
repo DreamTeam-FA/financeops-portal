@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import {
   AUTO_PREFIX, bankStatementsFromGrid, cycleStatus, cycleView, cyclesAround, plannedCalendarEvents, relatedCycles,
-  reportById, reminderItems, stepStates, toPht, type CheckRow,
+  reportById, reminderItems, reminderTasks, stepStates, toPht, type CheckRow,
 } from "../../src/services/reportTrackerService";
 
 const NOW = Date.UTC(2026, 9, 16, 4, 0); // Fri Oct 16 2026, noon PHT
@@ -111,3 +111,17 @@ describe("calendar", () => {
 });
 
 void AUTO_PREFIX; void cyclesAround;
+
+describe("review tasks follow their step", () => {
+  const ck = (done: boolean) => ({ done, at: "", by: "x", evidence: "" });
+  it("hides a Slack-check review task once its step is ticked", () => {
+    const tasks = [{ id: "rev-toast:2026-10-micah", title: "Slack check needs review", due: "", done: false, notes: "" }];
+    expect(reminderTasks(tasks, {}).length).toBe(1);
+    expect(reminderTasks(tasks, { "toast:2026-10|micah": ck(true) }).length).toBe(0);
+    expect(reminderTasks(tasks, { "toast:2026-10|micah": ck(false) }).length).toBe(1);
+  });
+  it("leaves ordinary tasks alone", () => {
+    const tasks = [{ id: "t-abc", title: "Call bank", due: "", done: false, notes: "" }];
+    expect(reminderTasks(tasks, { "t|abc": ck(true) }).length).toBe(1);
+  });
+});

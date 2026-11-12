@@ -60,7 +60,7 @@ export const ReportReminderPopup: React.FC = () => {
       let auto: AutoByPeriod = {};
       try { auto = (await runAutoChecks(token, cycles, latchedAutoKeys(flat))).byPeriod; } catch { /* unread automatic steps are simply not listed */ }
       const list = reminderItems(t, checks, auto);
-      const openTasks = reminderTasks(taskRows);
+      const openTasks = reminderTasks(taskRows, checks);
       setItems(list);
       setTasks(openTasks);
       setNow(t);
