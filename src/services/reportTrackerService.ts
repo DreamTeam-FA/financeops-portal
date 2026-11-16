@@ -388,6 +388,18 @@ export function cycleView(reportId: ReportId, now: number): CycleView {
   return { active, previous, next };
 }
 
+/** This week in PHT: Monday 00:00 up to the next Monday 00:00. */
+export function weekRangePht(now: number): { start: number; end: number } {
+  const p = toPht(now);
+  const start = fromPht(p.y, p.m, p.d - ((p.dow + 6) % 7), 0, 0);
+  return { start, end: start + 7 * 86400_000 };
+}
+/** A run whose due time falls inside this week (PHT Mon-Sun). */
+export function isDueThisWeek(cycle: Cycle, now: number): boolean {
+  const w = weekRangePht(now);
+  return cycle.deadline >= w.start && cycle.deadline < w.end;
+}
+
 // ─── Status ──────────────────────────────────────────────────────────────────
 
 export type AutoState = "ok" | "no" | "unknown";
@@ -1279,6 +1291,8 @@ export function reminderItems(now: number, checks: Record<string, CheckRow>, aut
     if (view.previous && shouldCarryOver(view.previous, tracked, now)) cycles.push(view.previous);
     for (const cycle of cycles) {
       if (isSkipped(checks, cycle.periodKey)) continue;
+      // No nagging before the day: a run is only reminded about on its due date (PHT) or after it.
+      if (isoDate(toPht(cycle.deadline)) > isoDate(toPht(now))) continue;
       const states = stepStates(rep, cycle, auto[cycle.periodKey], flat, unticked, auto);
       const status = cycleStatus(rep, cycle, states, now);
       if (status !== "due" && status !== "progress" && status !== "overdue") continue;
@@ -1289,6 +1303,30 @@ export function reminderItems(now: number, checks: Record<string, CheckRow>, aut
   }
   const rank = (s: Status) => (s === "overdue" ? 0 : s === "due" ? 1 : 2);
   return out.sort((a, b) => rank(a.status) - rank(b.status) || a.cycle.deadline - b.cycle.deadline);
+}
+
+export interface DueTodayItem { rep: ReportDef; cycle: Cycle; done: boolean }
+/**
+ * Reports whose due date is TODAY (PHT), finished or not. The page hides finished reports once they are past due,
+ * so the pop-up is where a finished report is acknowledged on its due date.
+ */
+export function dueTodayReports(now: number, checks: Record<string, CheckRow>, auto: AutoByPeriod = {}): DueTodayItem[] {
+  const flat: Record<string, boolean> = {};
+  for (const [k, v] of Object.entries(checks)) flat[k] = v.done;
+  const unticked = explicitUnticks(checks);
+  const today = isoDate(toPht(now));
+  const out: DueTodayItem[] = [];
+  for (const rep of REPORTS) {
+    const view = cycleView(rep.id, now);
+    for (const cycle of [view.active, view.previous]) {
+      if (!cycle || isoDate(toPht(cycle.deadline)) !== today) continue;
+      if (isSkipped(checks, cycle.periodKey)) continue;
+      if (out.some(o => o.cycle.periodKey === cycle.periodKey)) continue;
+      const states = stepStates(rep, cycle, auto[cycle.periodKey], flat, unticked, auto);
+      out.push({ rep, cycle, done: cycleStatus(rep, cycle, states, now) === "done" });
+    }
+  }
+  return out.sort((a, b) => a.cycle.deadline - b.cycle.deadline);
 }
 
 /**
@@ -1311,36 +1349,37 @@ export function reminderTasks(tasks: TaskItem[], checks: Record<string, CheckRow
 
 // ─── Calendar events (portal local calendar) ─────────────────────────────────
 
-export interface PlannedEvent { title: string; date: string; time: string; description: string }
+export interface PlannedEvent { title: string; date: string; time: string; description: string; periodKey: string }
 
-export function plannedCalendarEvents(now: number, horizonDays = 45): PlannedEvent[] {
+export function plannedCalendarEvents(now: number, horizonDays = 45, backDays = 1): PlannedEvent[] {
   const out: PlannedEvent[] = [];
   const limit = now + horizonDays * 86400_000;
   for (const rep of REPORTS) {
     for (const c of cyclesAround(rep.id, now)) {
-      if (c.windowStart < now - 86400_000 || c.windowStart > limit) continue;
+      if (c.windowStart < now - backDays * 86400_000 || c.windowStart > limit) continue;
       const w = toPht(c.windowStart);
+      const add = (e: Omit<PlannedEvent, "periodKey">) => { out.push({ ...e, periodKey: c.periodKey }); };
       if (rep.id === "close") {
         const dl = toPht(c.deadline);
-        out.push({
+        add({
           title: `📊 ${rep.name} — ${MONTHS[c.month!.m - 1]} close opens (for ${MONTHS[c.month!.m - 1]} numbers)`, date: isoDate(w), time: "09:00",
           description: `The ${MONTHS[c.month!.m - 1]} close (covers ${MONTHS[c.month!.m - 1]} numbers) opens today and is due the 7th. Most steps tick themselves as the Toast, CPRO Monthly, bank-statement and Tebra checks land; the last step is your final review.`,
         });
-        out.push({
+        add({
           title: `⏰ ${rep.name} — ${MONTHS[c.month!.m - 1]} close due`, date: isoDate(dl), time: "17:00",
           description: `Everything for the ${MONTHS[c.month!.m - 1]} close must be done, then tick Final review and close on the Report Tracker.`,
         });
         continue;
       }
       const steps = rep.steps.map(s => `• ${s.label}`).join("\n");
-      out.push({
+      add({
         title: `📊 ${rep.name} — ${rep.id === "toast" ? "run today (data ready)" : rep.id === "tebra" ? "download after the payables meeting" : "run script (5–7 PM PHT)"}`,
         date: isoDate(w), time: rep.id === "toast" ? "09:00" : rep.id === "tebra" ? "23:30" : "17:00",
         description: `${rep.script} · period: ${c.label}\n${steps}\n(Tracked on Report Tracker; times are Philippine Time.)`,
       });
       if (rep.id === "tebra") {
         const dl = toPht(c.deadline);
-        out.push({
+        add({
           title: `⏰ ${rep.name} — due today (upload, check, tell Lutang, final check)`,
           date: isoDate(dl), time: "20:00",
           description: `Upload to the MSDx dashboard, check the dashboard and sheet, tell Team Lutang, final verification. Period: ${c.label}.`,
@@ -1348,7 +1387,7 @@ export function plannedCalendarEvents(now: number, horizonDays = 45): PlannedEve
       }
       if (rep.id === "cprom") {
         const dl = toPht(c.deadline);
-        out.push({
+        add({
           title: `⏰ ${rep.name} — deadline (manual sheets + dashboard + Micah)`,
           date: isoDate(dl), time: "17:00",
           description: `Website & Storage sheet, Brand Payout sheet, Ad Spend, dashboard check, then inform Micah. Period: ${c.label}.`,

@@ -1,8 +1,8 @@
 /** Month-End Close card: mirrors Toast / CPRO Monthly / Tebra, bank statements check, due the 7th. */
 import { describe, expect, it } from "vitest";
 import {
-  AUTO_PREFIX, bankStatementsFromGrid, cycleStatus, cycleView, cyclesAround, plannedCalendarEvents, relatedCycles,
-  reportById, reminderItems, reminderTasks, stepStates, toPht, type CheckRow,
+  AUTO_PREFIX, bankStatementsFromGrid, cycleStatus, cycleView, cyclesAround, relatedCycles,
+  dueTodayReports, isDueThisWeek, plannedCalendarEvents, reportById, reminderItems, reminderTasks, stepStates, toPht, type CheckRow,
 } from "../../src/services/reportTrackerService";
 
 const NOW = Date.UTC(2026, 9, 16, 4, 0); // Fri Oct 16 2026, noon PHT
@@ -123,5 +123,52 @@ describe("review tasks follow their step", () => {
   it("leaves ordinary tasks alone", () => {
     const tasks = [{ id: "t-abc", title: "Call bank", due: "", done: false, notes: "" }];
     expect(reminderTasks(tasks, { "t|abc": ck(true) }).length).toBe(1);
+  });
+});
+
+describe("due-date notification for finished reports", () => {
+  const ck = (done: boolean): CheckRow => ({ done, at: "", by: "x", evidence: "" });
+  const NOW_TEBRA = Date.UTC(2026, 10, 11, 12, 30); // Wed Nov 11 2026, 8:30 PM PHT (deadline day)
+  const allTebra: Record<string, CheckRow> = {};
+  for (const k of ["download", "upload", "check", "lutang", "final"]) allTebra[`tebra:2026-11-11|${k}`] = ck(true);
+  it("lists a finished report on its due date", () => {
+    const r = dueTodayReports(NOW_TEBRA, allTebra).find(x => x.cycle.periodKey === "tebra:2026-11-11");
+    expect(r?.done).toBe(true);
+  });
+  it("marks it not done while a step is open", () => {
+    const part = { ...allTebra, "tebra:2026-11-11|final": ck(false) };
+    const r = dueTodayReports(NOW_TEBRA, part).find(x => x.cycle.periodKey === "tebra:2026-11-11");
+    expect(r?.done).toBe(false);
+  });
+  it("does not list it the next day", () => {
+    const next = Date.UTC(2026, 10, 12, 4, 0); // Thu Nov 12 noon PHT
+    expect(dueTodayReports(next, allTebra).some(x => x.cycle.periodKey === "tebra:2026-11-11")).toBe(false);
+  });
+});
+
+describe("calendar events carry their period", () => {
+  it("every planned event names its report period, and older runs are reachable with backDays", () => {
+    const now = Date.UTC(2026, 10, 16, 14, 0); // Mon Nov 16 2026 10 PM PHT
+    const day = plannedCalendarEvents(now);
+    expect(day.length).toBeGreaterThan(0);
+    expect(day.every(e => !!e.periodKey)).toBe(true);
+    const back = plannedCalendarEvents(now, 0, 30);
+    expect(back.some(e => e.periodKey === "tebra:2026-11-11")).toBe(true);
+    expect(day.some(e => e.periodKey === "tebra:2026-11-11")).toBe(false);
+  });
+});
+
+describe("this week and the due-day pop-up", () => {
+  const MON = Date.UTC(2026, 10, 16, 14, 0); // Mon Nov 16 2026, 10 PM PHT
+  it("a run due Tue/Wed of this week counts as due this week, one due next week does not", () => {
+    const fta = cycleView("fta", MON).next!; // run Tue Nov 17, deadline 7 PM
+    const nextWeek = cyclesAround("fta", MON).find(c => c.deadline > fta.deadline + 6 * 86400_000)!;
+    expect(isDueThisWeek(fta, MON)).toBe(true);
+    expect(isDueThisWeek(nextWeek, MON)).toBe(false);
+  });
+  it("does not remind before the due day", () => {
+    // Tue Nov 17 2026, 6 AM PHT: FTA window is not open yet and the run is due later today, but a Wed run is not due yet
+    const items = reminderItems(Date.UTC(2026, 10, 16, 22, 0), {});
+    expect(items.every(i => toPht(i.cycle.deadline).d <= toPht(Date.UTC(2026, 10, 16, 22, 0)).d)).toBe(true);
   });
 });

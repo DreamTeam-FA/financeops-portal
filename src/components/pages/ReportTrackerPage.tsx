@@ -8,7 +8,7 @@ import { useFinance } from "../../context/FinanceContext";
 import { getAccessToken } from "../../services/googleAuth";
 import {
   REPORTS, TRACKER_SHEET_URL, TrackerApiError, cycleStatus, cycleView, fmtPht, fmtPhtDate, isoDate, newTaskId,
-  evidenceKind, evidenceText, explicitUnticks, relatedCycles, reportById, weeklyReportsDone, RUBYS_HEX, CPRO_HEX, MSDX_HEX, historyRows, isSkipped, latchedAutoKeys, weekendShift, pendingAutoSteps, plannedCalendarEvents, readTrackerData, relative, runAutoChecks, shouldCarryOver, stepStatesEx, toPht,
+  evidenceKind, evidenceText, explicitUnticks, isDueThisWeek, relatedCycles, reportById, weeklyReportsDone, RUBYS_HEX, CPRO_HEX, MSDX_HEX, historyRows, isSkipped, latchedAutoKeys, weekendShift, pendingAutoSteps, plannedCalendarEvents, readTrackerData, relative, runAutoChecks, shouldCarryOver, stepStatesEx, toPht,
   trackedPeriods, writeAutoConfirmations, writeCheck, writeTask,
   type AutoByPeriod, type AutoResult, type CheckRow, type Confirmation, type Cycle, type ReportDef, type Status, type TaskItem,
 } from "../../services/reportTrackerService";
@@ -63,7 +63,7 @@ const StatusBadge: React.FC<{ status: Status; isLight: boolean }> = ({ status, i
 };
 
 export const ReportTrackerPage: React.FC = () => {
-  const { theme, showToast, googleUser, userEmail, localCalendarEvents, addCalendarEvent, setCurrentPage } = useFinance();
+  const { theme, showToast, googleUser, userEmail, localCalendarEvents, addCalendarEvent, updateCalendarEvent, setCurrentPage } = useFinance();
   const isLight = theme === "light";
 
   const card = `${isLight ? "bg-white border-slate-200" : "bg-[#0d111a] border-[#1a2235]"} border rounded-xl`;
@@ -323,9 +323,16 @@ export const ReportTrackerPage: React.FC = () => {
         const prev = mk(view.previous, "carry-over");
         if (prev.status !== "done" && prev.status !== "skipped") list.push(prev);
       }
-      return { rep, next: view.next, list };
+      // Only what is open: a finished (or no-report) run disappears once its due time has passed.
+      // It stays in History and in the pop-up on its due date. Open and overdue runs always stay.
+      // This week's next run is shown too, with all its steps open, even before its window opens.
+      if (view.next && isDueThisWeek(view.next, now) && !list.some(b => b.cycle.periodKey === view.next!.periodKey)) list.push(mk(view.next, "current"));
+      const shown = list.filter(b => !((b.status === "done" || b.status === "skipped") && b.cycle.deadline < now));
+      const doneKeys = list.filter(b => b.status === "done" || b.status === "skipped").map(b => b.cycle.periodKey);
+      return { rep, next: view.next, list: shown, hidden: list.length - shown.length, doneKeys };
     });
   }, [views, checks, auto, now]);
+  const hiddenDone = blocks.reduce((n, b) => n + b.hidden, 0);
 
   const counts = useMemo(() => {
     const c = { overdue: 0, due: 0, progress: 0, done: 0 };
@@ -371,6 +378,26 @@ export const ReportTrackerPage: React.FC = () => {
   const flatChecks = useMemo(() => { const f: Record<string, boolean> = {}; for (const [k, v] of Object.entries(checks)) f[k] = v.done; return f; }, [checks]);
   const unticked = useMemo(() => explicitUnticks(checks), [checks]);
   const history = useMemo(() => historyRows(now, checks), [now, checks]);
+
+  // Once a report is finished, mark its calendar events done (never un-marks one you ticked yourself).
+  const finishedKeys = useMemo(() => {
+    const s = new Set<string>();
+    for (const b of blocks) for (const k of b.doneKeys) s.add(k);
+    for (const h of history) if (h.status === "done" || h.status === "skipped") s.add(h.periodKey);
+    return s;
+  }, [blocks, history]);
+  const plannedBack = useMemo(() => plannedCalendarEvents(now, 0, 30), [now]);
+  const updateEventRef = useRef(updateCalendarEvent);
+  updateEventRef.current = updateCalendarEvent;
+  useEffect(() => {
+    if (!loadedOnce) return;
+    // updateCalendarEvent works from the state of its render, so do ONE per pass; the next pass follows the state change
+    for (const p of plannedBack) {
+      if (!finishedKeys.has(p.periodKey)) continue;
+      const ev = (localCalendarEvents || []).find(e => e.title === p.title && e.date === p.date);
+      if (ev && !ev.done) { updateEventRef.current(ev.id, { done: true }); break; }
+    }
+  }, [loadedOnce, finishedKeys, plannedBack, localCalendarEvents]);
 
   const todayIso = isoDate(toPht(now));
   const openTasks = tasks.filter(t => !t.done).length;
@@ -548,13 +575,24 @@ export const ReportTrackerPage: React.FC = () => {
                         </div>
                         <div className={`text-xs font-semibold mt-1 ${isLight ? "text-slate-700" : "text-gray-200"}`}>{b.cycle.label}</div>
                         <div className={`text-[11px] leading-snug ${muted}`}>{rep.cadence}</div>
+                        {b.cycle.windowStart > now && <div className={`text-[11px] font-semibold ${isLight ? "text-slate-600" : "text-gray-300"}`}>Opens {fmtPht(b.cycle.windowStart)}</div>}
                       </div>
                     </div>
-                    <div className="sm:text-right shrink-0 pl-3.5 sm:pl-0">
-                      <div className={`text-[11px] ${muted}`}>{b.cycle.deadline < now && b.status !== "done" ? "Was due" : "Due by"}</div>
-                      <div className={`text-xs font-semibold ${b.status === "overdue" ? (isLight ? "text-red-600" : "text-[#f87171]") : strong}`}>{fmtPht(b.cycle.deadline)}</div>
-                      <div className={`text-[11px] ${muted}`}>{relative(b.cycle.deadline, now)}</div>
-                    </div>
+                    {(() => {
+                      const dueDay = isoDate(toPht(b.cycle.deadline));
+                      const late = b.cycle.deadline < now && b.status !== "done";
+                      const today = dueDay === todayIso && !late;
+                      const tone = late ? { bg: "#ef444422", fg: isLight ? "#dc2626" : "#f87171" }
+                        : today ? { bg: "#f59e0b26", fg: isLight ? "#b45309" : "#fbbf24" }
+                        : { bg: `${rep.accent}22`, fg: isLight ? "#0f172a" : "#e8e8e8" };
+                      return (
+                        <div className="sm:text-right shrink-0 pl-3.5 sm:pl-0">
+                          <div className={`text-[10px] font-bold uppercase tracking-wider ${muted}`}>{late ? "Was due" : today ? "Due today" : "Due"}</div>
+                          <div className="inline-block px-2.5 py-1 rounded-lg text-sm font-extrabold leading-tight" style={{ background: tone.bg, color: tone.fg }}>{fmtPht(b.cycle.deadline)}</div>
+                          <div className="text-[11px] font-semibold mt-0.5" style={{ color: late || today ? tone.fg : undefined }}>{relative(b.cycle.deadline, now)}</div>
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   {(() => {
@@ -677,18 +715,28 @@ export const ReportTrackerPage: React.FC = () => {
             </div>
         );
         const by = Object.fromEntries(blocks.map(x => [x.rep.id, x])) as Record<string, (typeof blocks)[number] | undefined>;
-        const slot = (id: string) => (by[id] ? renderReport(by[id]!) : null);
+        const open = ["fta", "cprow", "cprom", "toast", "tebra", "close"].filter(id => (by[id]?.list.length ?? 0) > 0);
         return (
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-stretch">
-            {slot("fta")}
-            {slot("cprow")}
-            {slot("cprom")}
-            <div className="flex flex-col gap-4">
-              {slot("toast")}
-              {slot("tebra")}
-            </div>
-            <div className="xl:col-span-2">{slot("close")}</div>
-          </div>
+          <>
+            {open.length === 0 && (
+              <div className={`${card} p-6 text-center shadow-sm`}>
+                <div className={`text-sm font-bold ${strong}`}>No reports open right now</div>
+                <div className={`text-xs mt-1 ${muted}`}>Each report appears here when its run window opens (see Coming Up above). Finished reports leave this page after their due time.</div>
+              </div>
+            )}
+            {open.length > 0 && (
+              <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-stretch">
+                {open.map(id => (
+                  <div key={id} className={id === "close" ? "xl:col-span-2" : ""}>{renderReport(by[id]!)}</div>
+                ))}
+              </div>
+            )}
+            {hiddenDone > 0 && (
+              <div className={`text-[11px] text-center ${muted}`}>
+                {hiddenDone} finished {hiddenDone === 1 ? "report is" : "reports are"} hidden. See History below; you also get a pop-up on each report's due date.
+              </div>
+            )}
+          </>
         );
         })()}
 

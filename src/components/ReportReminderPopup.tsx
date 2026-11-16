@@ -8,8 +8,8 @@ import { AlertCircle, ClipboardList, X } from "lucide-react";
 import { useFinance } from "../context/FinanceContext";
 import { getAccessToken } from "../services/googleAuth";
 import {
-  REPORTS, cycleView, fmtPht, fromPht, latchedAutoKeys, readTrackerData, relatedCycles, relative, reminderItems, reminderTasks, runAutoChecks, shouldCarryOver, toPht,
-  trackedPeriods, type AutoByPeriod, type Cycle, type ReminderItem, type TaskItem,
+  REPORTS, cycleView, dueTodayReports, fmtPht, fromPht, latchedAutoKeys, readTrackerData, relatedCycles, relative, reminderItems, reminderTasks, runAutoChecks, shouldCarryOver, toPht,
+  trackedPeriods, type AutoByPeriod, type Cycle, type DueTodayItem, type ReminderItem, type TaskItem,
 } from "../services/reportTrackerService";
 
 const OWNER_EMAIL = "accounting@marktimm.com";
@@ -33,6 +33,7 @@ export const ReportReminderPopup: React.FC = () => {
   const isLight = theme === "light";
   const [items, setItems] = useState<ReminderItem[]>([]);
   const [tasks, setTasks] = useState<TaskItem[]>([]);
+  const [doneToday, setDoneToday] = useState<DueTodayItem[]>([]);
   const [open, setOpen] = useState(false);
   const [now, setNow] = useState(Date.now());
   const busy = useRef(false);
@@ -61,10 +62,13 @@ export const ReportReminderPopup: React.FC = () => {
       try { auto = (await runAutoChecks(token, cycles, latchedAutoKeys(flat))).byPeriod; } catch { /* unread automatic steps are simply not listed */ }
       const list = reminderItems(t, checks, auto);
       const openTasks = reminderTasks(taskRows, checks);
+      // Finished reports leave the tracker page after their due time; on the due date they are acknowledged here.
+      const finished = dueTodayReports(t, checks, auto).filter(x => x.done);
       setItems(list);
       setTasks(openTasks);
+      setDoneToday(finished);
       setNow(t);
-      if ((list.length > 0 || openTasks.length > 0) && Date.now() >= readSnooze()) setOpen(true);
+      if ((list.length > 0 || openTasks.length > 0 || finished.length > 0) && Date.now() >= readSnooze()) setOpen(true);
     } catch { /* reminder is best effort: never disturb the portal */ }
     finally { busy.current = false; }
   }, [isOwner]);
@@ -76,7 +80,7 @@ export const ReportReminderPopup: React.FC = () => {
     return () => { clearTimeout(first); clearInterval(every); };
   }, [isOwner, check]);
 
-  if (!isOwner || !open || (items.length === 0 && tasks.length === 0)) return null;
+  if (!isOwner || !open || (items.length === 0 && tasks.length === 0 && doneToday.length === 0)) return null;
   if (currentPage === "workspace-report-tracker") return null; // you are already looking at it
 
   const close = (until: number) => { writeSnooze(until); setOpen(false); };
@@ -92,9 +96,9 @@ export const ReportReminderPopup: React.FC = () => {
         <div className="flex items-start gap-2 p-3 pb-2">
           {overdue ? <AlertCircle className="w-4 h-4 mt-0.5 shrink-0 text-[#f87171]" /> : <ClipboardList className="w-4 h-4 mt-0.5 shrink-0 text-[#0d9488]" />}
           <div className="flex-1 min-w-0">
-            <div className="text-sm font-bold">{items.length ? "Reports with steps still pending" : "Open tasks & reminders"}</div>
+            <div className="text-sm font-bold">{items.length ? "Reports with steps still pending" : tasks.length ? "Open tasks & reminders" : "Reports due today are done"}</div>
             <div className={`text-[11px] ${muted}`}>
-              {[items.length ? `${items.length} open run${items.length === 1 ? "" : "s"}` : "", tasks.length ? `${tasks.length} open task${tasks.length === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ")} · times are Philippine Time
+              {[items.length ? `${items.length} open run${items.length === 1 ? "" : "s"}` : "", tasks.length ? `${tasks.length} open task${tasks.length === 1 ? "" : "s"}` : "", doneToday.length ? `${doneToday.length} finished today` : ""].filter(Boolean).join(" · ")} · times are Philippine Time
             </div>
           </div>
           <button onClick={() => close(Date.now() + LATER_MS)} className={`p-1 rounded ${isLight ? "hover:bg-slate-100" : "hover:bg-white/10"}`} title="Close (reminds again in 1 hour)">
@@ -130,6 +134,19 @@ export const ReportReminderPopup: React.FC = () => {
             </div>
           ))}
         </div>
+        {doneToday.length > 0 && (
+          <div className="px-3 pb-2">
+            <div className={`text-[11px] font-bold uppercase tracking-wide mb-1 ${muted}`}>Due today and finished</div>
+            <ul className="space-y-1">
+              {doneToday.map(d => (
+                <li key={d.cycle.periodKey} className="text-[11px] flex gap-1.5">
+                  <span className="text-[#0d9488] font-bold">✓</span>
+                  <span className="min-w-0">{d.rep.name} · {d.cycle.label} <span className={muted}>· due {fmtPht(d.cycle.deadline)}</span></span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         {tasks.length > 0 && (
           <div className="px-3 pb-2">
             <div className={`text-[11px] font-bold uppercase tracking-wide mb-1 ${muted}`}>Tasks &amp; reminders</div>
