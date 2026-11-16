@@ -3191,7 +3191,7 @@ Schema:
   "amount": number or null,
   "dueDate": "YYYY-MM-DD or MM/DD/YYYY or string, null if not found",
   "issueDate": "YYYY-MM-DD or string, null if not found",
-  "entity": "string (which company this bill belongs to, e.g. Ruby's, TI, MSDx — infer from context if possible, otherwise empty string)",
+  "entity": "string — EXACTLY one of: Ruby's, TI, MSDx, or an empty string if it cannot be told. Mapping from the bill-to / recipient name: Ruby Pizzeria and Grill / Ruby's Pizzeria & Grill -> Ruby's; Mobile Swallowing Diagnostics / MSDx -> MSDx; Timm Investments / Mark Allen Timm / Elevate One / 4G / E1 / 4YR / Corner Property -> TI",
   "category": "string (a short expense category for this bill, e.g. Utilities, Rent, Insurance, Payroll, Food Purchases — infer from the vendor/description, empty string if unclear)",
   "description": "string (short description of what the bill is for)",
   "remarks": "string (any additional notes, payment instructions, or reference numbers)",
@@ -3201,7 +3201,7 @@ Schema:
 Notes:
 - "amount" should be the total due as a number (no $ symbol), null if not clearly readable
 - "invoiceNo" is the invoice number, bill number, or reference number — null if absent
-- "entity" try to infer from the recipient name on the bill
+- "entity" is the company being billed (the recipient), mapped to one of the three names above — never the vendor's own name
 - "category" is a short expense category label, not a vendor name or description
 - "isPaid" must only be true when the document visibly marks itself as paid (stamp, watermark, "PAID" text, receipt-style confirmation) — never guess based on due date or amount
 - All dates must be in YYYY-MM-DD format (e.g. 2026-08-21). If a date is printed as MM/DD/YYYY or "Month DD, YYYY", convert it
