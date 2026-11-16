@@ -2664,42 +2664,61 @@ app.post("/api/drive/remap-all-bill-links", async (req, res) => {
 // this list doesn't go stale the same way again.
 // gemini-2.5-flash / gemini-2.5-flash-lite are retired (confirmed via a live 404 from Google
 // pointing at these exact replacements) — swapped for the models Google's own error told us to use.
+// Order = fastest first. gemini-3.8-flash is the one that is most often "high demand" (see the Calc chain below), so it
+// goes late instead of first. Scans used to wait on it, and on each dead model after it, with no time limit.
 const GEMINI_MODELS = [
-  { version: "v1beta", model: "gemini-3.8-flash"       },
-  { version: "v1beta", model: "gemini-3.5-flash-lite"  },
   { version: "v1beta", model: "gemini-3.5-flash"       },
   { version: "v1beta", model: "gemini-3.1-flash-lite"  },
+  { version: "v1beta", model: "gemini-3.5-flash-lite"  },
+  { version: "v1beta", model: "gemini-3.8-flash"       },
   { version: "v1beta", model: "gemini-flash-latest"    },
   { version: "v1beta", model: "gemini-flash-lite-latest" },
 ];
 
 async function callGemini(apiKey: string, prompt: string, imageBase64: string, mimeType: string, maxTokens: number): Promise<{ ok: true; text: string } | { ok: false; error: string; attempts?: string[] }> {
-  const body = {
+  const baseCfg: any = { temperature: 0.1, maxOutputTokens: maxTokens };
+  // Thinking switched off: extraction needs no reasoning and it cut Gemini replies from 5s+ to ~2s in the Calc tests.
+  const mkBody = (thinkingOff: boolean) => ({
     contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: mimeType || "image/jpeg", data: imageBase64 } }] }],
-    generationConfig: { temperature: 0.1, maxOutputTokens: maxTokens }
-  };
+    generationConfig: thinkingOff ? { ...baseCfg, thinkingConfig: { thinkingBudget: 0 } } : baseCfg,
+  });
+  // Every attempt has a time limit, and the whole call has a budget. A hung or overloaded model used to block the scan
+  // for minutes (the Add Bill "Scanning…" spinner that never ended). Long outputs (multi-bill lists, statements) get more time.
+  const big = maxTokens > 4096;
+  const perAttemptMs = big ? 70_000 : 25_000;
+  const deadline = Date.now() + (big ? 150_000 : 60_000);
   let lastError = "No available Gemini model";
   const attempts: string[] = [];
   for (const { version, model } of GEMINI_MODELS) {
-    const url = `https://generativelanguage.googleapis.com/${version}/models/${model}:generateContent?key=${apiKey}`;
-    try {
-      const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      if (r.ok) {
-        const resp = await r.json() as any;
-        const text = resp?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-        console.log(`[Vision] Gemini model used: ${model} | raw response (first 300): ${text.slice(0, 300)}`);
-        return { ok: true, text };
-      }
-      const errBody = await r.json().catch(() => ({})) as any;
-      const status = errBody?.error?.status || "";
-      lastError = errBody?.error?.message || `HTTP ${r.status}`;
-      attempts.push(`${model}: HTTP ${r.status} ${status} — ${lastError}`);
-      console.warn(`[Vision] Gemini ${model} → ${status || r.status}: ${lastError}`);
-      // Always try next model — only hard-stop on auth errors
-      if (r.status === 401 || r.status === 403) return { ok: false, error: lastError, attempts };
-    } catch (e: any) {
-      lastError = e?.message || String(e);
-      attempts.push(`${model}: threw — ${lastError}`);
+    for (const thinkingOff of [true, false]) {
+      const left = deadline - Date.now();
+      if (left < 4000) { attempts.push("time budget used up"); return { ok: false, error: lastError, attempts }; }
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), Math.min(perAttemptMs, left));
+      const t0 = Date.now();
+      try {
+        const url = `https://generativelanguage.googleapis.com/${version}/models/${model}:generateContent?key=${apiKey}`;
+        const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(mkBody(thinkingOff)), signal: ctl.signal });
+        if (r.ok) {
+          const resp = await r.json() as any;
+          const text = (resp?.candidates?.[0]?.content?.parts || []).map((p: any) => p?.text || "").join("");
+          console.log(`[Vision] Gemini model used: ${model} (${Date.now() - t0}ms, thinking ${thinkingOff ? "off" : "on"}) | raw response (first 300): ${text.slice(0, 300)}`);
+          return { ok: true, text };
+        }
+        const errBody = await r.json().catch(() => ({})) as any;
+        const status = errBody?.error?.status || "";
+        lastError = errBody?.error?.message || `HTTP ${r.status}`;
+        attempts.push(`${model}: HTTP ${r.status} ${status} — ${lastError}`);
+        console.warn(`[Vision] Gemini ${model} → ${status || r.status}: ${lastError} (${Date.now() - t0}ms)`);
+        if (r.status === 401 || r.status === 403) return { ok: false, error: lastError, attempts }; // auth: hard stop
+        if (thinkingOff && r.status === 400) continue; // model rejects the thinking switch: retry it once without
+        break; // anything else: next model
+      } catch (e: any) {
+        lastError = e?.name === "AbortError" ? `timed out after ${Math.round((Date.now() - t0) / 1000)}s` : (e?.message || String(e));
+        attempts.push(`${model}: ${lastError}`);
+        console.warn(`[Vision] Gemini ${model} → ${lastError}`);
+        break;
+      } finally { clearTimeout(timer); }
     }
   }
   return { ok: false, error: lastError, attempts };
@@ -2730,7 +2749,8 @@ async function callOpenAIVision(
     const r = await fetch("https://api.openai.com/v1/chat/completions", {
       method: "POST",
       headers: { "Content-Type": "application/json", "Authorization": `Bearer ${openaiKey}` },
-      body: JSON.stringify(body)
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(maxTokens > 4096 ? 70_000 : 30_000),
     });
     if (r.ok) {
       const resp = await r.json() as any;
