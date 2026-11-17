@@ -98,9 +98,11 @@ export async function saveBillFlag(token: string, flag: BillFlag): Promise<void>
   const col: string[][] = ids.values || [];
   let row = -1;
   col.forEach((r, i) => { if (i > 0 && r[0] === flag.id) row = i + 1; }); // last match wins
-  const resp = row > 0
-    ? await api(token, `/values/${encodeURIComponent(`'${FLAGS_TAB}'!A${row}:N${row}`)}?valueInputOption=RAW`, { method: "PUT", body: JSON.stringify({ values: [flagRow(flag)] }) })
-    : await api(token, `/values/${encodeURIComponent(`'${FLAGS_TAB}'!A:N`)}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, { method: "POST", body: JSON.stringify({ values: [flagRow(flag)] }) });
+  // New flag: write to an explicit row (first row after the last used one in column A). Never use the Sheets
+  // `:append` call here — with a blank row in the tab it guesses the "table" wrongly and starts the row in column N,
+  // so the flag was saved but never read back (it vanished on refresh).
+  if (row < 0) row = col.length + 1;
+  const resp = await api(token, `/values/${encodeURIComponent(`'${FLAGS_TAB}'!A${row}:N${row}`)}?valueInputOption=RAW`, { method: "PUT", body: JSON.stringify({ values: [flagRow(flag)] }) });
   if (!resp.ok) throw new Error(`Bill flag save failed (HTTP ${resp.status})`);
 }
 
@@ -112,8 +114,7 @@ export async function saveBillFlagComment(token: string, c: BillFlagComment, del
   const col: string[][] = ids.values || [];
   let row = -1;
   col.forEach((r, i) => { if (i > 0 && r[0] === c.id) row = i + 1; });
-  const resp = row > 0
-    ? await api(token, `/values/${encodeURIComponent(`'${COMMENTS_TAB}'!A${row}:G${row}`)}?valueInputOption=RAW`, { method: "PUT", body: JSON.stringify({ values: [rowVals] }) })
-    : await api(token, `/values/${encodeURIComponent(`'${COMMENTS_TAB}'!A:G`)}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, { method: "POST", body: JSON.stringify({ values: [rowVals] }) });
+  if (row < 0) row = col.length + 1; // explicit row, not :append (see saveBillFlag)
+  const resp = await api(token, `/values/${encodeURIComponent(`'${COMMENTS_TAB}'!A${row}:G${row}`)}?valueInputOption=RAW`, { method: "PUT", body: JSON.stringify({ values: [rowVals] }) });
   if (!resp.ok) throw new Error(`Bill comment save failed (HTTP ${resp.status})`);
 }
