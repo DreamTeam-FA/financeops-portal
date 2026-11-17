@@ -387,7 +387,7 @@ export const WorkflowsPage: React.FC = () => {
   const [lastFetched, setLastFetched] = useState<Date | null>(null);
   const [source, setSource] = useState<string>("unknown");
 
-  const TOTAL = 10;
+  const TOTAL = 10; // the original set; extra tabs added under WORKFLOWS in the doc appear on their own
 
   const load = useCallback(async (force = false) => {
     setLoading(true); setError(null);

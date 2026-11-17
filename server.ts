@@ -5625,6 +5625,7 @@ const WORKFLOW_TAB_TITLES = [
 ];
 
 let workflowsCache: { data: any; fetchedAt: number; source: string } | null = null;
+let workflowTabList: Array<{ title: string; parent: string }> = []; // every tab in the doc (titles only) — for diagnosing "my tab isn't showing"
 const WORKFLOWS_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 
 // ── Docs API parser ──────────────────────────────────────────────────────────
@@ -5955,7 +5956,7 @@ app.get("/api/workflows", async (req, res) => {
   try {
     const forceRefresh = !!(req.query as any).bust;
     if (!forceRefresh && workflowsCache && Date.now() - workflowsCache.fetchedAt < WORKFLOWS_CACHE_TTL_MS) {
-      return res.json({ ok: true, workflows: workflowsCache.data, cached: true, source: workflowsCache.source });
+      return res.json({ ok: true, workflows: workflowsCache.data, cached: true, source: workflowsCache.source, tabs: workflowTabList });
     }
     if (forceRefresh) workflowsCache = null;
 
@@ -5974,33 +5975,40 @@ app.get("/api/workflows", async (req, res) => {
         const doc = await docsResp.json() as any;
 
         // Recursively flatten tabs + childTabs (handles nested subtabs)
-        function flattenTabs(tabs: any[]): any[] {
-          const out: any[] = [];
+        function flattenTabs(tabs: any[], parent = ""): Array<{ tab: any; parent: string }> {
+          const out: Array<{ tab: any; parent: string }> = [];
           for (const tab of (tabs || [])) {
-            out.push(tab);
-            if (tab.childTabs?.length) out.push(...flattenTabs(tab.childTabs));
+            out.push({ tab, parent });
+            if (tab.childTabs?.length) out.push(...flattenTabs(tab.childTabs, tab.tabProperties?.title || ""));
           }
           return out;
         }
 
         const allTabs = flattenTabs(doc.tabs || []);
+        workflowTabList = allTabs.map(({ tab, parent }) => ({ title: tab.tabProperties?.title || "", parent }));
         const wfs: any[] = [];
-        for (const tab of allTabs) {
-          const tabTitle: string = tab.tabProperties?.title || "";
+        for (const { tab, parent } of allTabs) {
+          const tabTitle: string = (tab.tabProperties?.title || "").trim();
           const matchedTitle = WORKFLOW_TAB_TITLES.find(
             t => t.toLowerCase() === tabTitle.toLowerCase()
           );
-          if (!matchedTitle) continue;
+          // A tab added under the "WORKFLOWS" group in the doc shows up by itself — no code change needed. (Before, any
+          // tab not in WORKFLOW_TAB_TITLES was silently skipped, so a new workflow never appeared in the portal.)
+          const newUnderWorkflows = !matchedTitle && !!tabTitle && parent.trim().toLowerCase() === "workflows";
+          if (!matchedTitle && !newUnderWorkflows) continue;
+          const title = matchedTitle || tabTitle;
           const content: any[] = tab.documentTab?.body?.content || [];
           const tabInlineObjects: Record<string, any> =
             tab.documentTab?.inlineObjects || doc.inlineObjects || {};
           wfs.push({
-            id: matchedTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
-            title: matchedTitle,
+            id: title.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+            title,
             sections: docContentToSections(content, tabInlineObjects),
           });
         }
-        wfs.sort((a, b) => WORKFLOW_TAB_TITLES.indexOf(a.title) - WORKFLOW_TAB_TITLES.indexOf(b.title));
+        // Listed workflows keep their fixed order; new ones follow in the order they appear in the doc.
+        const rank = (t: string) => { const i = WORKFLOW_TAB_TITLES.indexOf(t); return i >= 0 ? i : WORKFLOW_TAB_TITLES.length; };
+        wfs.sort((a, b) => rank(a.title) - rank(b.title)); // stable: ties keep doc order
         workflows = wfs;
         workflowSource = "docs-api";
         console.log(`[Workflows] Loaded ${wfs.length} workflows via Docs API (${allTabs.length} total tabs scanned)`);
@@ -6027,7 +6035,7 @@ app.get("/api/workflows", async (req, res) => {
     }
 
     workflowsCache = { data: workflows, fetchedAt: Date.now(), source: workflowSource };
-    return res.json({ ok: true, workflows, cached: false, source: workflowSource });
+    return res.json({ ok: true, workflows, cached: false, source: workflowSource, tabs: workflowTabList });
   } catch (e: any) {
     console.error("[Workflows]", e?.message || e);
     return res.status(500).json({ ok: false, error: e?.message || "Unknown error" });
