@@ -83,7 +83,7 @@ export async function readBillFlags(token: string): Promise<BillFlag[]> {
   latest.forEach((r, id) => {
     out.push({
       id, billKey: r[1] || "", entity: r[2] || "", vendor: r[3] || "", invoiceNo: r[4] || "", amount: Number(r[5]) || 0,
-      dueDate: r[6] || "", reason: r[7] || "", status: r[8] === "resolved" ? "resolved" : "open",
+      dueDate: r[6] || "", reason: r[7] || "", status: r[8] === "resolved" ? "resolved" : r[8] === "removed" ? "removed" : "open",
       flaggedBy: r[9] || "", flaggedAt: r[10] || "", resolvedBy: r[11] || undefined, resolvedAt: r[12] || undefined,
       comments: (comments.get(id) || []).sort((a, b) => a.at.localeCompare(b.at)),
     });

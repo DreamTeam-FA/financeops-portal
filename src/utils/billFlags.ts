@@ -34,7 +34,7 @@ export function baseKeyCounts(bills: APBill[]): Map<string, number> {
  */
 export function matchBillFlag(flags: BillFlag[], b: APBill, counts: Map<string, number>): BillFlag | undefined {
   const base = billBaseKey(b);
-  let cands = flags.filter(f => flagBaseKey(f) === base);
+  let cands = flags.filter(f => f.status !== "removed" && flagBaseKey(f) === base);
   if (cands.length === 0) return undefined;
   if ((counts.get(base) || 1) > 1) {
     const amts = [b.originalAmount, b.amount].filter(x => x != null).map(x => Number(x).toFixed(2));

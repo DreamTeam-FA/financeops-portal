@@ -295,6 +295,8 @@ interface FinanceContextType {
   editBillFlagComment: (flagId: string, commentId: string, text: string) => void;
   deleteBillFlagComment: (flagId: string, commentId: string) => void;
   setBillFlagStatus: (flagId: string, status: "open" | "resolved") => void;
+  /** Take a flag off the bill entirely (flagged by mistake / needs no resolution). */
+  removeBillFlag: (flagId: string) => void;
   setBillFlagReason: (flagId: string, reason: string) => void;
 
   // Email Scanner → AP/AR prefill
@@ -1217,6 +1219,15 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setBillFlags(prev => prev.map(f => f.id === flagId ? next : f));
     saveFlagSafe(next);
     showToast(status === "resolved" ? "Flag resolved" : "Flag reopened", "success");
+  };
+
+  const removeBillFlag = (flagId: string) => {
+    const cur = billFlagsRef.current.find(f => f.id === flagId);
+    if (!cur) return;
+    const next: BillFlag = { ...cur, status: "removed" };
+    setBillFlags(prev => prev.map(f => f.id === flagId ? next : f));
+    saveFlagSafe(next);
+    showToast("Flag removed", "success");
   };
 
   const setBillFlagReason = (flagId: string, reason: string) => {
@@ -3614,6 +3625,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         editBillFlagComment,
         deleteBillFlagComment,
         setBillFlagStatus,
+        removeBillFlag,
         setBillFlagReason,
         quickNotes,
         addQuickNote,

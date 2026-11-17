@@ -295,7 +295,7 @@ export interface BillFlag {
   amount: number;
   dueDate: string;
   reason: string;
-  status: "open" | "resolved";
+  status: "open" | "resolved" | "removed"; // removed = flagged by mistake, hidden everywhere
   flaggedBy: string;
   flaggedAt: string; // ISO timestamp
   resolvedBy?: string;

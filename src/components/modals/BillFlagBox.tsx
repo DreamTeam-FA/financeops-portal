@@ -67,7 +67,7 @@ const ReasonPicker: React.FC<{
  * pressed (formOpen). Anyone can flag, comment, resolve and reopen.
  */
 export const BillFlagBox: React.FC<{ bill: APBill; isLight: boolean; formOpen: boolean; onCloseForm: () => void }> = ({ bill, isLight, formOpen, onCloseForm }) => {
-  const { getBillFlag, flagBill, addBillFlagComment, editBillFlagComment, deleteBillFlagComment, setBillFlagStatus, setBillFlagReason, showConfirm } = useFinance() as any;
+  const { getBillFlag, flagBill, addBillFlagComment, editBillFlagComment, deleteBillFlagComment, setBillFlagStatus, removeBillFlag, setBillFlagReason, showConfirm } = useFinance() as any;
   const flag: BillFlag | undefined = getBillFlag(bill);
 
   const [reason, setReason] = useState(FLAG_REASONS[0]);
@@ -194,9 +194,13 @@ export const BillFlagBox: React.FC<{ bill: APBill; isLight: boolean; formOpen: b
         <button onClick={send} className={ghost}>Comment</button>
       </div>
       {err && <p className="text-[11px] text-red-500 font-semibold">{err}</p>}
-      <div>
+      <div className="flex flex-wrap gap-2">
         <button onClick={() => setBillFlagStatus(flag.id, open ? "resolved" : "open")} className={ghost}>
           {open ? <><Check className="w-3.5 h-3.5" /> Resolve</> : <><RotateCcw className="w-3.5 h-3.5" /> Reopen</>}
+        </button>
+        <button onClick={() => showConfirm("Remove this flag? Use this when the bill was flagged by mistake and needs no resolution.", () => removeBillFlag(flag.id))}
+          className={ghost} title="Take the flag off this bill (flagged by mistake)">
+          <Trash2 className="w-3.5 h-3.5" /> Remove flag
         </button>
       </div>
     </div>
