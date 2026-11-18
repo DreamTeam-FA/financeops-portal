@@ -220,6 +220,27 @@ export const MemberWorkspacePage: React.FC<MemberWorkspacePageProps> = ({
   const [newCategory, setNewCategory] = useState("General");
   const [targetFolderId, setTargetFolderId] = useState<string>("");
 
+  // Inline editing (notes, links, folders)
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState("");
+  const [editUrl, setEditUrl] = useState("");
+  const [editContent, setEditContent] = useState("");
+  const [editCategory, setEditCategory] = useState("");
+  const startEdit = (n: DashboardNote) => {
+    setEditingId(n.id); setEditTitle(n.title || ""); setEditUrl(n.url || ""); setEditContent(n.content || ""); setEditCategory(n.category || "");
+  };
+  const saveEdit = (n: DashboardNote) => {
+    if (!editTitle.trim()) return;
+    const isLink = (n.itemType || "note") === "link";
+    let url = editUrl.trim();
+    if (isLink && url && !/^https?:\/\//i.test(url)) url = `https://${url}`;
+    const updates: Partial<DashboardNote> = { title: editTitle.trim(), content: editContent.trim() };
+    if (isLink) updates.url = url;
+    if ((n.itemType || "note") !== "folder" && editCategory.trim()) updates.category = editCategory.trim();
+    updateQuickNote(n.id, updates);
+    setEditingId(null);
+  };
+
   // Drag-to-reorder state
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
@@ -488,6 +509,31 @@ export const MemberWorkspacePage: React.FC<MemberWorkspacePageProps> = ({
       </span>
     );
 
+    if (editingId === item.id) {
+      const fld = `w-full px-2 py-1.5 text-xs border rounded-md focus:outline-none focus:border-[#1a73e8] ${isLight ? "bg-slate-50 border-slate-300 text-slate-900" : "bg-[#070b12] border-[#333] text-white"}`;
+      const lbl = `text-[10px] font-extrabold uppercase tracking-wide ${isLight ? "text-slate-500" : "text-gray-400"}`;
+      return (
+        <div key={item.id} className={`border rounded-xl p-4 flex flex-col gap-2 border-[#1a73e8] ${isLight ? "bg-white" : "bg-[#0d111a]"}`}>
+          <span className={lbl}>{type === "folder" ? "Folder name" : type === "link" ? "Link title" : "Note title"}</span>
+          <input value={editTitle} onChange={(e) => setEditTitle(e.target.value)} autoFocus className={`${fld} font-bold`} />
+          {type === "link" && (<>
+            <span className={lbl}>URL</span>
+            <input value={editUrl} onChange={(e) => setEditUrl(e.target.value)} placeholder="https://" className={`${fld} font-mono`} />
+          </>)}
+          <span className={lbl}>{type === "note" ? "Note text" : "Description"}</span>
+          <textarea value={editContent} onChange={(e) => setEditContent(e.target.value)} rows={type === "note" ? Math.min(14, Math.max(4, editContent.split("\n").length + 1)) : 2} className={`${fld} leading-relaxed resize-y`} />
+          {type !== "folder" && (<>
+            <span className={lbl}>Category</span>
+            <input value={editCategory} onChange={(e) => setEditCategory(e.target.value)} className={fld} />
+          </>)}
+          <div className="flex gap-2 pt-1">
+            <button onClick={() => saveEdit(item)} disabled={!editTitle.trim()} className="px-3 py-1 rounded-md bg-[#1a73e8] hover:bg-[#1557b0] disabled:opacity-50 text-white text-xs font-bold">Save</button>
+            <button onClick={() => setEditingId(null)} className={`px-3 py-1 rounded-md text-xs font-bold border ${isLight ? "border-slate-300 text-slate-600" : "border-[#333] text-gray-300"}`}>Cancel</button>
+          </div>
+        </div>
+      );
+    }
+
     if (type === "folder") {
       const subItemsCount = memberItems.filter((i) => i.folderId === item.id).length;
       return (
@@ -515,6 +561,13 @@ export const MemberWorkspacePage: React.FC<MemberWorkspacePageProps> = ({
             </div>
             <div className="flex items-center gap-1">
               {dragHandle}
+              <button
+                onClick={(e) => { e.stopPropagation(); startEdit(item); }}
+                className="text-slate-400 hover:text-[#1a73e8] p-1"
+                title="Edit Folder" aria-label="Edit folder"
+              >
+                <Edit2 className="w-3.5 h-3.5" />
+              </button>
               <button
                 onClick={(e) => { e.stopPropagation(); deleteQuickNote(item.id); }}
                 className="text-slate-400 hover:text-red-500 p-1"
@@ -559,6 +612,13 @@ export const MemberWorkspacePage: React.FC<MemberWorkspacePageProps> = ({
               </span>
               <div className="flex items-center gap-1">
                 {dragHandle}
+                <button
+                  onClick={() => startEdit(item)}
+                  className="text-slate-400 hover:text-[#1a73e8] transition-colors"
+                  title="Edit Link" aria-label="Edit link"
+                >
+                  <Edit2 className="w-3.5 h-3.5" />
+                </button>
                 <button
                   onClick={() => deleteQuickNote(item.id)}
                   className="text-slate-400 hover:text-red-500 transition-colors"
@@ -612,6 +672,13 @@ export const MemberWorkspacePage: React.FC<MemberWorkspacePageProps> = ({
             </span>
             <div className="flex items-center gap-1">
               {dragHandle}
+              <button
+                onClick={() => startEdit(item)}
+                className="text-slate-400 hover:text-[#1a73e8] transition-colors"
+                title="Edit Note" aria-label="Edit note"
+              >
+                <Edit2 className="w-3.5 h-3.5" />
+              </button>
               <button
                 onClick={() => deleteQuickNote(item.id)}
                 className="text-slate-400 hover:text-red-500 transition-colors"
