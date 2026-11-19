@@ -197,7 +197,7 @@ export const MemberWorkspacePage: React.FC<MemberWorkspacePageProps> = ({
     deleteQuickNote,
     setActiveMember,
     bulkSeedWorkspace,
-    reorderQuickNotes
+    setMemberItemOrder
   } = useFinance();
   const isLight = theme === "light";
 
@@ -320,6 +320,23 @@ export const MemberWorkspacePage: React.FC<MemberWorkspacePageProps> = ({
   };
 
   // Filter items based on activeTab, selectedFolderId, and searchTerm
+  // Default order: folders and links A-Z, notes newest first. A list that was dragged keeps its personal order
+  // (sortOrder, saved to the sheet); anything added later sits after it (notes: on top, since they are newest).
+  const typeRank = (i: DashboardNote) => ((i.itemType || "note") === "folder" ? 0 : i.itemType === "link" ? 1 : 2);
+  const noteStamp = (i: DashboardNote) => Number(String(i.id).replace(/\D/g, "").slice(-13)) || 0;
+  const compareItems = (a: DashboardNote, b: DashboardNote) => {
+    const ra = typeRank(a), rb = typeRank(b);
+    if (ra !== rb) return ra - rb;
+    const oa = typeof a.sortOrder === "number", ob = typeof b.sortOrder === "number";
+    if (oa && ob) return (a.sortOrder as number) - (b.sortOrder as number);
+    if (oa !== ob) return ra === 2 ? (oa ? 1 : -1) : (oa ? -1 : 1);
+    if (ra === 2) {
+      const d = (b.createdAt || "").localeCompare(a.createdAt || "");
+      return d !== 0 ? d : noteStamp(b) - noteStamp(a);
+    }
+    return (a.title || "").localeCompare(b.title || "", undefined, { sensitivity: "base", numeric: true });
+  };
+
   const filteredItems = memberItems.filter((item) => {
     if (selectedFolderId) {
       if (item.id === selectedFolderId) return false;
@@ -340,7 +357,7 @@ export const MemberWorkspacePage: React.FC<MemberWorkspacePageProps> = ({
       (item.url && item.url.toLowerCase().includes(q)) ||
       (item.category && item.category.toLowerCase().includes(q))
     );
-  });
+  }).sort(compareItems);
 
   const selectedFolderObj = folders.find((f) => f.id === selectedFolderId);
 
@@ -366,8 +383,14 @@ export const MemberWorkspacePage: React.FC<MemberWorkspacePageProps> = ({
     setDragOverId(null);
     dragMode.current = false;
     if (!srcId || srcId === targetId) return;
+    if (searchTerm.trim()) return; // a search shows only some cards, so it can't be re-ordered
 
-    const oldOrder = filteredItems.map((i) => i.id);
+    // Only cards of the same kind (folder / link / note) are re-ordered together.
+    const src = filteredItems.find((i) => i.id === srcId);
+    const tgt = filteredItems.find((i) => i.id === targetId);
+    if (!src || !tgt || typeRank(src) !== typeRank(tgt)) return;
+
+    const oldOrder = filteredItems.filter((i) => typeRank(i) === typeRank(src)).map((i) => i.id);
     const srcIdx = oldOrder.indexOf(srcId);
     const tgtIdx = oldOrder.indexOf(targetId);
     if (srcIdx === -1 || tgtIdx === -1) return;
@@ -376,7 +399,7 @@ export const MemberWorkspacePage: React.FC<MemberWorkspacePageProps> = ({
     newOrder.splice(srcIdx, 1);
     newOrder.splice(tgtIdx, 0, srcId);
 
-    reorderQuickNotes(newOrder);
+    setMemberItemOrder(newOrder);
   };
 
   const handleDragEnd = () => {
@@ -884,7 +907,7 @@ export const MemberWorkspacePage: React.FC<MemberWorkspacePageProps> = ({
         {/* Right: reorder hint */}
         {filteredItems.length > 1 && !searchTerm && (
           <span className="flex items-center gap-1 shrink-0">
-            <GripVertical className="w-3 h-3" /> Drag cards to reorder
+            <GripVertical className="w-3 h-3" /> Folders &amp; links A-Z, notes newest first · drag cards to re-order (saved)
           </span>
         )}
 

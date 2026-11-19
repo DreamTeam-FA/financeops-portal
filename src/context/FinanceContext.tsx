@@ -38,7 +38,7 @@ import {
   readAllConfig,
   writeConfigKey,
 } from "../services/configSheetService";
-import { readMemberItems, saveMemberItem } from "../services/memberWorkspaceService";
+import { readMemberItems, saveMemberItem, saveMemberItems } from "../services/memberWorkspaceService";
 import { readBillFlags, saveBillFlag, saveBillFlagComment } from "../services/billFlagsService";
 import { billFlagKey, baseKeyCounts, matchBillFlag } from "../utils/billFlags";
 import {
@@ -244,6 +244,7 @@ interface FinanceContextType {
   clearAllQuickNotes: () => void;
   bulkSeedWorkspace: (items: DashboardNote[]) => void;
   reorderQuickNotes: (orderedIds: string[]) => void;
+  setMemberItemOrder: (orderedIds: string[]) => void;
 
   // GAS Dashboard URLs
   gasUrls: { curcumin: string; fouryr: string; ziglar: string; msdx: string };
@@ -1361,6 +1362,31 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
     setQuickNotes(newNotes);
     localStorage.setItem("financeops_quick_notes", JSON.stringify(newNotes));
+  };
+
+  /** Personal drag order for a team member's workspace list (folders, links or notes). Gives every id in the list
+   *  its position (sortOrder 0,1,2…), keeps it in the browser, and saves the changed rows to the "Member Workspace"
+   *  sheet tab in one call so the order survives refreshes and other browsers. */
+  const setMemberItemOrder = (orderedIds: string[]) => {
+    if (orderedIds.length === 0) return;
+    if (!requireToken()) return;
+    const pos = new Map<string, number>(orderedIds.map((id, i) => [id, i]));
+    const changed: DashboardNote[] = [];
+    const updated = quickNotes.map((n) => {
+      if (!pos.has(n.id) || n.sortOrder === pos.get(n.id)) return n;
+      const next = { ...n, sortOrder: pos.get(n.id) };
+      if (next.memberId) changed.push(next);
+      return next;
+    });
+    setQuickNotes(updated);
+    localStorage.setItem("financeops_quick_notes", JSON.stringify(updated));
+    const token = getAccessToken();
+    if (changed.length && token) {
+      saveMemberItems(token, changed).catch((err: any) => {
+        console.warn("Member workspace order sync failed:", err?.message || err);
+        showToast("Order didn't save to the sheet — try again.", "error");
+      });
+    }
   };
 
   // State collections
@@ -3634,6 +3660,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         clearAllQuickNotes,
         bulkSeedWorkspace,
         reorderQuickNotes,
+        setMemberItemOrder,
         gasUrls,
         updateGasUrl,
         switchUser,
