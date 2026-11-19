@@ -334,6 +334,15 @@ export const HOWTOS = [
     ],
   },
   {
+    title: "Re-order and Group Tools, Portals, Sheets, Platforms and Drive Folders",
+    steps: [
+      "Open Workspace > Tools & Sheets (also Platforms and Drive Folders).",
+      "Drag a row (Tools, Portals, Sheets) or a card (Platforms, Drive Folders) by its grip handle and drop it on another one to change the order. The built-in tools stay pinned at the top of the Tools column. Your order is saved with the links (config sheet), so it stays after a refresh. Items you add later go to the end. Dragging is off while a search is active.",
+      "To file a sheet under a company: click '+ Add Tool/Sheet' (or the pencil icon on an existing sheet), pick Type = Sheet, then choose a Company / Group (General, Ruby's, TI, MSDx, 4YR or '+ New group…' for your own heading). Once more than one group exists, the Sheets column shows a heading per group.",
+      "To move a sheet to another group quickly, drag it onto a sheet in that group, or drop it on the group's heading. To remove a group, move or re-assign all its sheets to another group.",
+    ],
+  },
+  {
     title: "Add a Note, Link, or Folder to a Member Workspace",
     steps: [
       "Open the member's workspace from the sidebar or Hub.",

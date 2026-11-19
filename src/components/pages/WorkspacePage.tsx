@@ -16,6 +16,7 @@ import {
   X,
   FolderOpen,
   Pin,
+  GripVertical,
   Tags,
   Table2,
   FileSearch,
@@ -134,6 +135,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     addExternalLink,
     updateExternalLink,
     deleteExternalLink,
+    reorderExternalLinks,
     theme,
     setCurrentPage
   } = useFinance();
@@ -156,8 +158,59 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
     description: "",
     category: activeTab as "tools" | "platforms" | "drive",
     subType: "tool" as "tool" | "portal" | "sheet",
-    color: "#1a73e8"
+    color: "#1a73e8",
+    group: "General"
   });
+  const [newGroupMode, setNewGroupMode] = useState(false);
+
+  // ── Personal ordering + sheet headings ──
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [dragOverId, setDragOverId] = useState<string | null>(null);
+  const groupOf = (i: ExternalLinkItem) => (i.group || "").trim() || "General";
+  /** Dragged order first (sortOrder); anything never dragged keeps its original position after it. */
+  const byPersonalOrder = (items: ExternalLinkItem[]) =>
+    items
+      .map((x, i) => ({ x, i }))
+      .sort((a, b) => {
+        const oa = typeof a.x.sortOrder === "number", ob = typeof b.x.sortOrder === "number";
+        if (oa && ob) return (a.x.sortOrder as number) - (b.x.sortOrder as number);
+        if (oa !== ob) return oa ? -1 : 1;
+        return a.i - b.i;
+      })
+      .map((e) => e.x);
+  const GROUP_PRIORITY = ["Ruby's", "TI", "MSDx", "4YR"];
+  const orderedGroups = (names: string[]) =>
+    Array.from(new Set(names)).sort((a, b) => {
+      const rank = (n: string) => (n === "General" ? 999 : GROUP_PRIORITY.indexOf(n) >= 0 ? GROUP_PRIORITY.indexOf(n) : 100);
+      return rank(a) - rank(b) || a.localeCompare(b);
+    });
+  const dropOnCard = (e: React.DragEvent, targetId: string, scope: ExternalLinkItem[]) => {
+    e.preventDefault();
+    const srcId = dragId;
+    setDragId(null); setDragOverId(null);
+    if (!srcId || srcId === targetId || searchQuery.trim()) return;
+    const src = scope.find((i) => i.id === srcId);
+    const tgt = scope.find((i) => i.id === targetId);
+    if (!src || !tgt) return;
+    const old = scope.map((i) => i.id);
+    const next = [...old];
+    next.splice(old.indexOf(srcId), 1);
+    next.splice(old.indexOf(targetId), 0, srcId);
+    const g = groupOf(tgt);
+    reorderExternalLinks(next, srcId, groupOf(src) !== g ? g : undefined);
+  };
+  const dropOnGroup = (e: React.DragEvent, groupName: string, scope: ExternalLinkItem[]) => {
+    e.preventDefault();
+    const srcId = dragId;
+    setDragId(null); setDragOverId(null);
+    if (!srcId || searchQuery.trim() || !scope.some((i) => i.id === srcId)) return;
+    const rest = scope.filter((i) => i.id !== srcId);
+    let last = -1;
+    rest.forEach((i, k) => { if (groupOf(i) === groupName) last = k; });
+    const next = rest.map((i) => i.id);
+    next.splice(last + 1, 0, srcId);
+    reorderExternalLinks(next, srcId, groupName);
+  };
 
   const categoryTitles = {
     tools: {
@@ -189,8 +242,10 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
       description: "",
       category: cat,
       subType: "tool",
-      color: cat === "tools" ? "#1a73e8" : cat === "platforms" ? "#7c3aed" : "#f59e0b"
+      color: cat === "tools" ? "#1a73e8" : cat === "platforms" ? "#7c3aed" : "#f59e0b",
+      group: "General"
     });
+    setNewGroupMode(false);
     setEditingItem(null);
     setIsAddModalOpen(true);
   };
@@ -203,14 +258,19 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
       description: item.description || "",
       category: (item.category as "tools" | "platforms" | "drive") || activeTab,
       subType: item.subType || getSubType(item),
-      color: item.color || "#1a73e8"
+      color: item.color || "#1a73e8",
+      group: groupOf(item)
     });
+    setNewGroupMode(false);
     setIsAddModalOpen(true);
   };
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     if (!formData.name.trim() || !formData.url.trim()) return;
+    const isSheet = formData.category === "tools" && formData.subType === "sheet";
+    const g = formData.group.trim();
+    const group = isSheet && g && g !== "General" ? g : undefined; // blank / General = no heading
 
     if (editingItem) {
       updateExternalLink(editingItem.id, {
@@ -219,7 +279,8 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
         description: formData.description.trim(),
         category: formData.category,
         subType: formData.category === "tools" ? formData.subType : undefined,
-        color: formData.color
+        color: formData.color,
+        group
       });
     } else {
       addExternalLink({
@@ -229,6 +290,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
         category: formData.category,
         subType: formData.category === "tools" ? formData.subType : undefined,
         color: formData.color,
+        group,
         iconType: formData.category === "drive" ? "folder" : formData.category === "platforms" ? "globe" : "wrench"
       });
     }
@@ -259,14 +321,29 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   };
 
   /* ── Compact row card used inside columns ─────────────────────────── */
-  const renderColumnCard = (item: ExternalLinkItem & { route?: string }, pinned = false) => (
+  const renderColumnCard = (item: ExternalLinkItem & { route?: string }, pinned = false, scope?: ExternalLinkItem[]) => {
+    const canDrag = !!scope && !pinned && !searchQuery.trim();
+    const isDragOver = canDrag && dragOverId === item.id && dragId !== item.id;
+    return (
     <div
       key={item.id}
       onClick={pinned && item.route ? () => setCurrentPage(item.route as any) : undefined}
+      {...(canDrag ? {
+        draggable: true,
+        onDragStart: (e: React.DragEvent) => { setDragId(item.id); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", item.id); },
+        onDragOver: (e: React.DragEvent) => { if (dragId) { e.preventDefault(); if (dragOverId !== item.id) setDragOverId(item.id); } },
+        onDrop: (e: React.DragEvent) => dropOnCard(e, item.id, scope!),
+        onDragEnd: () => { setDragId(null); setDragOverId(null); },
+      } : {})}
       className={`flex items-center gap-3 px-3 py-2.5 border-b last:border-b-0 ${
         isLight ? "border-slate-100 hover:bg-slate-50" : "border-[#1a2235] hover:bg-white/[0.02]"
-      } transition-colors group${pinned ? " cursor-pointer" : ""}`}
+      } transition-colors group${pinned ? " cursor-pointer" : ""}${isDragOver ? " ring-2 ring-inset ring-[#1a73e8]/60" : ""}${dragId === item.id ? " opacity-40" : ""}`}
     >
+      {canDrag && (
+        <span className={`cursor-grab active:cursor-grabbing shrink-0 -mr-1 ${isLight ? "text-slate-300 hover:text-slate-500" : "text-[#444] hover:text-[#888]"}`} title="Drag to re-order">
+          <GripVertical className="w-3.5 h-3.5" />
+        </span>
+      )}
       {/* Color dot / icon */}
       <div
         className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 text-white"
@@ -331,7 +408,8 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
         )}
       </div>
     </div>
-  );
+    );
+  };
 
   /* ── 3-column layout for Tools tab ───────────────────────────────── */
   const renderToolsColumns = () => {
@@ -349,8 +427,11 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
           const accent = isLight ? accentLight : accentDark;
           const border = isLight ? borderLight : borderDark;
 
-          const colItems = filteredItems.filter((i) => getSubType(i) === key);
+          const colItems = byPersonalOrder(filteredItems.filter((i) => getSubType(i) === key));
           const showPinnedTools = key === "tool";
+          // Sheets can be filed under a heading (e.g. a company); headings only show once more than one exists.
+          const groupNames = key === "sheet" ? orderedGroups(colItems.map(groupOf)) : [];
+          const showGroups = groupNames.length > 1;
 
           return (
             <div
@@ -383,8 +464,23 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                   <div className={`px-4 py-6 text-center text-xs ${isLight ? "text-slate-400" : "text-[#666]"}`}>
                     No {label.toLowerCase()} yet
                   </div>
+                ) : showGroups ? (
+                  groupNames.map((g) => (
+                    <div key={g}>
+                      <div
+                        onDragOver={(e) => { if (dragId) e.preventDefault(); }}
+                        onDrop={(e) => dropOnGroup(e, g, colItems)}
+                        className={`px-3.5 py-1.5 text-[10px] font-bold uppercase tracking-widest border-b ${
+                          isLight ? "bg-slate-50 text-slate-500 border-slate-100" : "bg-white/[0.03] text-[#888] border-[#1a2235]"
+                        }`}
+                      >
+                        {g} <span className="font-semibold opacity-60">({colItems.filter((i) => groupOf(i) === g).length})</span>
+                      </div>
+                      {colItems.filter((i) => groupOf(i) === g).map((item) => renderColumnCard(item, false, colItems))}
+                    </div>
+                  ))
                 ) : (
-                  colItems.map((item) => renderColumnCard(item))
+                  colItems.map((item) => renderColumnCard(item, false, colItems))
                 )}
 
                 {colItems.length === 0 && showPinnedTools && (
@@ -399,8 +495,9 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                 onClick={() => {
                   setFormData({
                     name: "", url: "", description: "",
-                    category: "tools", subType: key, color: "#1a73e8"
+                    category: "tools", subType: key, color: "#1a73e8", group: "General"
                   });
+                  setNewGroupMode(false);
                   setEditingItem(null);
                   setIsAddModalOpen(true);
                 }}
@@ -421,8 +518,9 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
   };
 
   /* ── Standard flat grid for Platforms / Drive tabs ────────────────── */
-  const renderFlatGrid = () =>
-    activeItems.length === 0 ? (
+  const renderFlatGrid = () => {
+    const flatItems = byPersonalOrder(activeItems);
+    return activeItems.length === 0 ? (
       <div className={`text-center py-12 rounded-xl border border-dashed ${isLight ? "border-slate-300 bg-white" : "border-[#1a2235] bg-[#0d111a]"} p-6`}>
         <div className="w-12 h-12 rounded-full bg-slate-200 dark:bg-[#1f1f1f] flex items-center justify-center mx-auto mb-3">
           {categoryTitles[activeTab].icon}
@@ -443,12 +541,23 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
       </div>
     ) : (
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        {activeItems.map((item) => {
+        {flatItems.map((item) => {
           const driveFolderId = extractDriveFolderId(item.url);
+          const canDrag = !searchQuery.trim();
           return (
             <div
               key={item.id}
-              className={`group border ${isLight ? "bg-white border-slate-200 hover:border-slate-300 shadow-sm" : "bg-[#0d111a] border-[#1a2235] hover:border-[#333]"} rounded-xl p-4 flex flex-col justify-between transition-all`}
+              {...(canDrag ? {
+                draggable: true,
+                onDragStart: (e: React.DragEvent) => { setDragId(item.id); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", item.id); },
+                onDragOver: (e: React.DragEvent) => { if (dragId) { e.preventDefault(); if (dragOverId !== item.id) setDragOverId(item.id); } },
+                onDrop: (e: React.DragEvent) => dropOnCard(e, item.id, flatItems),
+                onDragEnd: () => { setDragId(null); setDragOverId(null); },
+              } : {})}
+              title={canDrag ? "Drag to re-order" : undefined}
+              className={`group border ${isLight ? "bg-white border-slate-200 hover:border-slate-300 shadow-sm" : "bg-[#0d111a] border-[#1a2235] hover:border-[#333]"} rounded-xl p-4 flex flex-col justify-between transition-all ${
+                dragOverId === item.id && dragId !== item.id ? "ring-2 ring-[#1a73e8]/60" : ""
+              } ${dragId === item.id ? "opacity-40" : ""}`}
             >
               <div className="space-y-2">
                 <div className="flex items-start justify-between gap-2">
@@ -519,6 +628,7 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
         })}
       </div>
     );
+  };
 
   return (
     <div className={`flex-1 flex flex-col h-full overflow-hidden ${isLight ? "bg-slate-100 text-slate-800" : "bg-[#070b12] text-[#e8e8e8]"}`}>
@@ -642,6 +752,39 @@ export const WorkspacePage: React.FC<WorkspacePageProps> = ({
                   </div>
                 </div>
               )}
+
+              {/* Company / group — sheets only: files the sheet under a heading in the Sheets column */}
+              {formData.category === "tools" && formData.subType === "sheet" && (() => {
+                const known = orderedGroups(["General", ...GROUP_PRIORITY, ...externalLinks.filter((l) => l.category === "tools" && getSubType(l) === "sheet").map(groupOf)]);
+                const field = `w-full ${isLight ? "bg-slate-50 border-slate-300" : "bg-[#0d111a] border-[#333]"} border rounded-lg px-3 py-2 text-xs focus:outline-none focus:border-[#1a73e8]`;
+                return (
+                  <div>
+                    <label className="block font-semibold mb-1">Company / Group</label>
+                    <select
+                      value={newGroupMode ? "__new__" : known.includes(formData.group) ? formData.group : "General"}
+                      onChange={(e) => {
+                        if (e.target.value === "__new__") { setNewGroupMode(true); setFormData({ ...formData, group: "" }); }
+                        else { setNewGroupMode(false); setFormData({ ...formData, group: e.target.value }); }
+                      }}
+                      className={field}
+                    >
+                      {known.map((g) => <option key={g} value={g}>{g}</option>)}
+                      <option value="__new__">+ New group…</option>
+                    </select>
+                    {newGroupMode && (
+                      <input
+                        type="text"
+                        autoFocus
+                        placeholder="New group name, e.g. 4YR Payroll"
+                        value={formData.group}
+                        onChange={(e) => setFormData({ ...formData, group: e.target.value })}
+                        className={`${field} mt-2`}
+                      />
+                    )}
+                    <p className={`mt-1 text-[10px] ${isLight ? "text-slate-400" : "text-[#666]"}`}>Sheets are listed under their group in the Sheets column. You can also drag a sheet onto another group.</p>
+                  </div>
+                );
+              })()}
 
               <div>
                 <label className="block font-semibold mb-1">Title / Name *</label>

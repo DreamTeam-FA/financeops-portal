@@ -222,6 +222,7 @@ interface FinanceContextType {
   addExternalLink: (link: Omit<ExternalLinkItem, "id">) => void;
   updateExternalLink: (id: string, updates: Partial<ExternalLinkItem>) => void;
   deleteExternalLink: (id: string) => void;
+  reorderExternalLinks: (orderedIds: string[], movedId?: string, newGroup?: string) => void;
 
   // Calendar team-assignee roster (name → color) — config-sheet backed so a member's
   // color choice is shared across every browser/session, not just the one that set it.
@@ -1011,6 +1012,31 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     logAction("Updated External Link", `Updated link ID '${id}'`);
   };
 
+  /** Personal drag order for a list of tools / portals / sheets / platforms / drive folders: each id gets its
+   *  position (sortOrder 0,1,2…). `movedId` + `newGroup` also move one sheet to another heading. Saved to the
+   *  config sheet in one write, like every other edit to these links. */
+  const reorderExternalLinks = (orderedIds: string[], movedId?: string, newGroup?: string) => {
+    if (orderedIds.length === 0) return;
+    if (!requireToken()) return;
+    const pos = new Map<string, number>(orderedIds.map((id, i) => [id, i]));
+    const updated = externalLinks.map((l) => {
+      if (!pos.has(l.id)) return l;
+      const next: ExternalLinkItem = { ...l, sortOrder: pos.get(l.id) };
+      if (movedId && l.id === movedId && newGroup !== undefined) next.group = newGroup === "General" ? undefined : newGroup;
+      return next;
+    });
+    setExternalLinks(updated);
+    localStorage.setItem("financeops_external_links", JSON.stringify(updated));
+    const tok = getAccessToken();
+    if (tok) {
+      writeConfigKey(tok, "externalLinks", updated, userEmail).catch(() =>
+        writeConfigKey(tok, "externalLinks", updated, userEmail).catch(() =>
+          showToast("Order saved locally but failed to sync — it may not persist. Try again.", "error", 8000)
+        )
+      );
+    }
+  };
+
   const deleteExternalLink = (id: string) => {
     if (!requireToken()) return;
     const updated = externalLinks.filter((l) => l.id !== id);
@@ -1773,7 +1799,12 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
           if (cfgUserAdded.length > 0 && !lsHasUserAdded) {
             // localStorage has only defaults — restore user links from config sheet.
             // Never re-add a default the user explicitly deleted.
-            const liveDefaults = DEFAULT_EXTERNAL_LINKS.filter((d) => !deletedIds.has(d.id));
+            // Carry over the saved personal order / sheet heading of built-in links too.
+            const cfgById = new Map((cfg.externalLinks as ExternalLinkItem[]).map(l => [l.id, l]));
+            const liveDefaults = DEFAULT_EXTERNAL_LINKS.filter((d) => !deletedIds.has(d.id)).map((d) => {
+              const c = cfgById.get(d.id);
+              return c ? { ...d, sortOrder: c.sortOrder, group: c.group } : d;
+            });
             const merged = dedupeExternalLinks([...liveDefaults, ...cfgUserAdded]);
             setExternalLinks(merged);
             localStorage.setItem("financeops_external_links", JSON.stringify(merged));
@@ -3638,6 +3669,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         addExternalLink,
         updateExternalLink,
         deleteExternalLink,
+        reorderExternalLinks,
         calendarAssignees,
         updateCalendarAssigneeColor,
         removeCalendarAssignee,

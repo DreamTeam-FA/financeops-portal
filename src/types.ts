@@ -223,6 +223,8 @@ export interface ExternalLinkItem {
   subType?: "tool" | "portal" | "sheet";  // sub-classification within the tools tab
   description?: string;
   embedId?: string;
+  sortOrder?: number;  // personal drag order within its column/tab (lower = higher); unset = original order
+  group?: string;      // user-chosen heading for sheets (e.g. a company); blank = "General"
 }
 
 export interface HeadleysItem {
