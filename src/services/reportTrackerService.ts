@@ -128,8 +128,8 @@ export const REPORTS: ReportDef[] = [
     steps: [
       { key: "run",       label: "Script run — new Monday tab on the FTA sheet", kind: "auto" },
       { key: "monica",    label: "Summary screenshot sent to Monica (Slack)", kind: "manual" },
-      { key: "invoice",   label: "Invoice saved in Drive › Invoices › USU", kind: "auto" },
       { key: "checked",   label: "Invoice checked (received from Monica via Slack)", kind: "manual" },
+      { key: "invoice",   label: "Checked invoice saved in Drive › Invoices › USU", kind: "auto" },
       { key: "mark",      label: "Invoice emailed to Mark for approval", kind: "manual" },
       { key: "approved",  label: "Mark approved", kind: "manual" },
       { key: "client",    label: "Invoice sent to the client", kind: "manual" },
