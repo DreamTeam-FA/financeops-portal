@@ -440,7 +440,17 @@ export const NotesPage: React.FC = () => {
                                 </span>
                               )}
 
-                              {/* Entity badge — hidden to keep cards clean */}
+                              {/* Company / entity the note belongs under */}
+                              {note.entity && note.entity.trim() && note.entity.trim().toUpperCase() !== "ALL" && (
+                                <span
+                                  title={`Company: ${note.entity}`}
+                                  className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border ${
+                                    isLight ? "bg-purple-50 text-purple-700 border-purple-200" : "bg-purple-500/10 text-purple-300 border-purple-500/30"
+                                  }`}
+                                >
+                                  {note.entity}
+                                </span>
+                              )}
                             </div>
 
                             <div className="flex items-center gap-1 shrink-0">

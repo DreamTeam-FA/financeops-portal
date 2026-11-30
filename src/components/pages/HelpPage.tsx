@@ -355,6 +355,14 @@ export const HOWTOS = [
     ],
   },
   {
+    title: "Quick Notes: Which Company a Note Belongs To",
+    steps: [
+      "Each card on the Quick Notes page shows a purple company badge (e.g. TI, Ruby's, MSDx, 4G) at the top left, taken from the note's Company / Entity (column E of the Meeting Notes tab).",
+      "No badge means the note has no company set. Click the pencil icon, choose a Company / Entity, and save.",
+      "Use the 'All Entities' filter at the top to see one company's notes only.",
+    ],
+  },
+  {
     title: "Import a Headley's Invoice",
     steps: [
       "Click ⚙️ (gear icon) → Headley's Invoices.",
