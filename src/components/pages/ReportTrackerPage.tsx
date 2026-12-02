@@ -30,7 +30,7 @@ const writeAutoCache = (c: AutoCache) => { try { sessionStorage.setItem(AUTO_CAC
 // ─── Status badge (same palette as Bank Statements "Done" / "Pending") ───────
 /** Month-End Close: which entity section a step belongs to (steps are listed under small headings). */
 const closeGroup = (key: string): { name: string; hex: string } =>
-  /^(toast_|shamrock_|fta_)/.test(key) ? { name: "Ruby's", hex: RUBYS_HEX }
+  /^(toast_|shamrock_|toastpay_|fta_)/.test(key) ? { name: "Ruby's", hex: RUBYS_HEX }
   : /^cpro/.test(key) ? { name: "CPRO", hex: CPRO_HEX }
   : key === "bank" ? { name: "General", hex: "#94a3b8" }
   : { name: "Close", hex: "#3b82f6" };
@@ -652,7 +652,7 @@ export const ReportTrackerPage: React.FC = () => {
                             </div>
                             {s.from ? (
                               s.from.step === "*" ? (
-                                <div className={`text-[11px] ${muted}`}>{(() => { const w = weeklyReportsDone(b.cycle, s.from!.report as "cprow" | "fta", flatChecks, unticked, auto); return `${w.done} of ${w.total} weekly reports done · needs all of them`; })()}</div>
+                                <div className={`text-[11px] ${muted}`}>{(() => { const w = weeklyReportsDone(b.cycle, s.from!.report as "cprow" | "fta" | "toastpay", flatChecks, unticked, auto); return `${w.done} of ${w.total} reports done · needs all of them`; })()}</div>
                               ) : null
                             ) : (s.kind === "auto" || s.autoAlso) && autoLine(b.cycle.periodKey, s.key, a, checks)}
                             {b.implied.has(s.key) && (

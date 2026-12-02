@@ -228,12 +228,13 @@ export const REPORTS: ReportDef[] = [
     id: "close", name: "Month-End Close", cadence: "Opens the 1st of the NEXT month · due the 7th (PHT) · e.g. the September close opens Oct 1, due Oct 7", script: "Mostly mirrors the other cards", accent: "#3b82f6",
     entity: { label: "All", hex: "#3b82f633", textHex: "#60a5fa" },
     overdueRule: "all",
-    parallel: ["toast_run", "toast_micah", "shamrock_raw", "shamrock_micah", "fta_weeks", "cprom_run", "cprom_alltime", "cprom_adspend", "cprom_webstorage", "cprom_payout", "cprom_dashboard", "cprom_micah", "cprow_weeks", "bank"],
+    parallel: ["toast_run", "toast_micah", "shamrock_raw", "shamrock_micah", "toastpay_periods", "fta_weeks", "cprom_run", "cprom_alltime", "cprom_adspend", "cprom_webstorage", "cprom_payout", "cprom_dashboard", "cprom_micah", "cprow_weeks", "bank"],
     steps: [
       { key: "toast_run",        label: "Ruby's · Toast Recon script run", kind: "auto", from: { report: "toast", step: "run" } },
       { key: "toast_micah",      label: "Ruby's · Micah informed (Toast Recon)", kind: "auto", from: { report: "toast", step: "micah" } },
       { key: "shamrock_raw",     label: "Ruby's · Shamrock Recon done (export appended to the Raw tab)", kind: "auto", from: { report: "shamrock", step: "raw" } },
       { key: "shamrock_micah",   label: "Ruby's · Micah informed (Shamrock Recon)", kind: "auto", from: { report: "shamrock", step: "micah" } },
+      { key: "toastpay_periods", label: "Ruby's · every bi-weekly Toast Payroll Audit of the month done (pay periods dated in the month)", kind: "auto", from: { report: "toastpay", step: "*" } },
       { key: "fta_weeks",        label: "Ruby's · every weekly FTA report of the month done (Mondays in the month)", kind: "auto", from: { report: "fta", step: "*" } },
       { key: "cprom_run",        label: "CPRO · monthly script run", kind: "auto", from: { report: "cprom", step: "run" } },
       { key: "cprom_alltime",    label: "CPRO · Sales All Time updated", kind: "auto", from: { report: "cprom", step: "alltime" } },
@@ -371,11 +372,16 @@ export function relatedCycles(c: Cycle): Cycle[] {
   for (let d = 1; d <= dm.lastDay; d++) {
     if (toPht(fromPht(dm.y, dm.m, d, 12)).dow === 1) weeks.push(ftaCycle(addDays({ y: dm.y, m: dm.m, d }, 1)));
   }
+  // Toast Payroll Audit: one run per bi-weekly pay period; a pay period belongs to the month its date (Toast's name for it) falls in
+  for (let d = 1; d <= dm.lastDay; d++) {
+    const days = Math.round((Date.UTC(dm.y, dm.m - 1, d) - Date.UTC(TOASTPAY_ANCHOR.y, TOASTPAY_ANCHOR.m - 1, TOASTPAY_ANCHOR.d)) / 86400_000);
+    if (days % 14 === 0) weeks.push(toastPayCycle({ y: dm.y, m: dm.m, d }));
+  }
   return [toastCycle(t.y, t.m), shamrockCycle(t.y, t.m), cproMonthly(t.y, t.m), ...weeks];
 }
 
-/** Weekly reports (CPRO Weekly, FTA) a close card needs: how many are fully done out of how many. */
-export function weeklyReportsDone(close: Cycle, report: "cprow" | "fta", checks: Record<string, boolean>, unticked?: Set<string>, allAuto?: AutoByPeriod): { done: number; total: number } {
+/** Recurring reports (CPRO Weekly, FTA, bi-weekly Toast Payroll Audit) a close card needs: how many are fully done out of how many. */
+export function weeklyReportsDone(close: Cycle, report: "cprow" | "fta" | "toastpay", checks: Record<string, boolean>, unticked?: Set<string>, allAuto?: AutoByPeriod): { done: number; total: number } {
   const subs = relatedCycles(close).filter(r => r.reportId === report);
   const rep = reportById(report);
   const done = subs.filter(sub => {

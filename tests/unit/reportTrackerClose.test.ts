@@ -19,7 +19,7 @@ describe("close cycle", () => {
   });
   it("mirrors Toast, CPRO Monthly and the weekly reports of the month", () => {
     const keys = relatedCycles(close).map(c => c.periodKey);
-    expect(keys).toEqual(["toast:2026-09", "shamrock:2026-09", "cprom:2026-09", "cprow:2026-09-07", "cprow:2026-09-14", "cprow:2026-09-21", "cprow:2026-09-28", "fta:2026-09-07", "fta:2026-09-14", "fta:2026-09-21", "fta:2026-09-28"]);
+    expect(keys).toEqual(["toast:2026-09", "shamrock:2026-09", "cprom:2026-09", "cprow:2026-09-07", "cprow:2026-09-14", "cprow:2026-09-21", "cprow:2026-09-28", "fta:2026-09-07", "fta:2026-09-14", "fta:2026-09-21", "fta:2026-09-28", "toastpay:2026-09-11", "toastpay:2026-09-25"]);
   });
 });
 
@@ -31,6 +31,7 @@ describe("close steps", () => {
       "cprom:2026-09|webstorage", "cprom:2026-09|payout", "cprom:2026-09|dashboard", "cprom:2026-09|micah",
       ...["09-07", "09-14", "09-21", "09-28"].flatMap(d => ["auto:run", "auto:alltime", "sheet", "dashboard", "tonie"].map(k => `cprow:2026-${d}|${k}`)),
       ...["09-07", "09-14", "09-21", "09-28"].flatMap(d => ["auto:run", "auto:invoice", "monica", "checked", "mark", "approved", "client"].map(k => `fta:2026-${d}|${k}`)),
+      ...["09-11", "09-25"].flatMap(d => ["download", "raw", "verify", "cleanup", "micah"].map(k => `toastpay:2026-${d}|${k}`)),
     ]);
     const st = stepStates(rep, close, { bank: { state: "ok" } }, checks, undefined, {});
     expect(Object.entries(st).filter(([, v]) => v !== "done").map(([k]) => k)).toEqual(["final"]);
@@ -68,6 +69,20 @@ describe("FTA needs every week of the month", () => {
     expect(stepStates(rep, close, undefined, three, undefined, {}).fta_weeks).toBe("open");
     expect(stepStates(rep, close, undefined, { ...three, "fta:2026-09-28|skip": true }, undefined, {}).fta_weeks).toBe("done");
     expect(stepStates(rep, close, undefined, { ...three, ...Object.fromEntries(wk("09-28")) }, undefined, {}).fta_weeks).toBe("done");
+  });
+});
+
+describe("Toast Payroll Audit needs every bi-weekly pay period of the month", () => {
+  const per = (d: string) => ["download", "raw", "verify", "cleanup", "micah"].map(k => [`toastpay:2026-${d}|${k}`, true] as const);
+  it("a pay period belongs to the month its date falls in (Sep close: Sep 11 and Sep 25); one open keeps the row open; a skipped period counts as done", () => {
+    const one = Object.fromEntries(per("09-11"));
+    expect(stepStates(rep, close, undefined, one, undefined, {}).toastpay_periods).toBe("open");
+    expect(stepStates(rep, close, undefined, { ...one, "toastpay:2026-09-25|skip": true }, undefined, {}).toastpay_periods).toBe("done");
+    expect(stepStates(rep, close, undefined, { ...one, ...Object.fromEntries(per("09-25")) }, undefined, {}).toastpay_periods).toBe("done");
+  });
+  it("the October close covers Oct 9 and Oct 23 (every 14 days from Nov 20)", () => {
+    const oct = cycleView("close", Date.UTC(2026, 10, 10, 4, 0)).active; // Tue Nov 10: the October close is active
+    expect(relatedCycles(oct).filter(c => c.reportId === "toastpay").map(c => c.periodKey)).toEqual(["toastpay:2026-10-09", "toastpay:2026-10-23"]);
   });
 });
 
