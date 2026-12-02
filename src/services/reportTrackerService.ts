@@ -198,6 +198,7 @@ export const REPORTS: ReportDef[] = [
       { key: "export", label: "Invoice + Credit transactions exported from Shamrock billing (VPN on, previous month 1st–30th, only the Invoice and Credit boxes ticked, Export List)", kind: "manual",
         hint: "Login is in LastPass (finances@). Transaction history > View All Transactions > set the dates > tick ONLY Invoice and Credit > Search Date > Export List. Counts as done by itself once the data is in the Raw tab." },
       { key: "raw",    label: "Exported data from both files appended to the Raw tab of the Shamrock Recon sheet", kind: "manual", autoAlso: true },
+      { key: "micah",  label: "Micah informed (Slack)", kind: "manual" },
     ],
     links: [
       { label: "Shamrock Recon Sheet", url: sheetUrl(SRC.shamrockRecon) },
@@ -208,11 +209,12 @@ export const REPORTS: ReportDef[] = [
     id: "close", name: "Month-End Close", cadence: "Opens the 1st of the NEXT month · due the 7th (PHT) · e.g. the September close opens Oct 1, due Oct 7", script: "Mostly mirrors the other cards", accent: "#3b82f6",
     entity: { label: "All", hex: "#3b82f633", textHex: "#60a5fa" },
     overdueRule: "all",
-    parallel: ["toast_run", "toast_micah", "shamrock_raw", "fta_weeks", "cprom_run", "cprom_alltime", "cprom_adspend", "cprom_webstorage", "cprom_payout", "cprom_dashboard", "cprom_micah", "cprow_weeks", "bank"],
+    parallel: ["toast_run", "toast_micah", "shamrock_raw", "shamrock_micah", "fta_weeks", "cprom_run", "cprom_alltime", "cprom_adspend", "cprom_webstorage", "cprom_payout", "cprom_dashboard", "cprom_micah", "cprow_weeks", "bank"],
     steps: [
       { key: "toast_run",        label: "Ruby's · Toast Recon script run", kind: "auto", from: { report: "toast", step: "run" } },
       { key: "toast_micah",      label: "Ruby's · Micah informed (Toast Recon)", kind: "auto", from: { report: "toast", step: "micah" } },
       { key: "shamrock_raw",     label: "Ruby's · Shamrock Recon done (export appended to the Raw tab)", kind: "auto", from: { report: "shamrock", step: "raw" } },
+      { key: "shamrock_micah",   label: "Ruby's · Micah informed (Shamrock Recon)", kind: "auto", from: { report: "shamrock", step: "micah" } },
       { key: "fta_weeks",        label: "Ruby's · every weekly FTA report of the month done (Mondays in the month)", kind: "auto", from: { report: "fta", step: "*" } },
       { key: "cprom_run",        label: "CPRO · monthly script run", kind: "auto", from: { report: "cprom", step: "run" } },
       { key: "cprom_alltime",    label: "CPRO · Sales All Time updated", kind: "auto", from: { report: "cprom", step: "alltime" } },
@@ -1385,9 +1387,9 @@ export function plannedCalendarEvents(now: number, horizonDays = 45, backDays = 
       if (rep.id === "shamrock") {
         const dl = toPht(c.deadline);
         add({
-          title: `⏰ ${rep.name} — due today (export appended to the Raw tab)`,
+          title: `⏰ ${rep.name} — due today (export in the Raw tab, then inform Micah)`,
           date: isoDate(dl), time: "17:00",
-          description: `Shamrock export (Invoice + Credit, previous month) must be in the Raw tab of the Shamrock Recon sheet. Period: ${c.label}.`,
+          description: `Shamrock export (Invoice + Credit, previous month) must be in the Raw tab of the Shamrock Recon sheet, then inform Micah on Slack. Period: ${c.label}.`,
         });
       }
       if (rep.id === "cprom") {

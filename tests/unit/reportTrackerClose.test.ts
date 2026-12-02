@@ -27,7 +27,7 @@ describe("close steps", () => {
   const flatDone = (keys: string[]) => Object.fromEntries(keys.map(k => [k, true]));
   it("follow the other cards and the bank check", () => {
     const checks = flatDone([
-      "toast:2026-09|auto:run", "toast:2026-09|micah", "shamrock:2026-09|raw", "cprom:2026-09|auto:run", "cprom:2026-09|auto:alltime", "cprom:2026-09|auto:adspend",
+      "toast:2026-09|auto:run", "toast:2026-09|micah", "shamrock:2026-09|raw", "shamrock:2026-09|micah", "cprom:2026-09|auto:run", "cprom:2026-09|auto:alltime", "cprom:2026-09|auto:adspend",
       "cprom:2026-09|webstorage", "cprom:2026-09|payout", "cprom:2026-09|dashboard", "cprom:2026-09|micah",
       ...["09-07", "09-14", "09-21", "09-28"].flatMap(d => ["auto:run", "auto:alltime", "sheet", "dashboard", "tonie"].map(k => `cprow:2026-${d}|${k}`)),
       ...["09-07", "09-14", "09-21", "09-28"].flatMap(d => ["auto:run", "auto:invoice", "monica", "checked", "mark", "approved", "client"].map(k => `fta:2026-${d}|${k}`)),

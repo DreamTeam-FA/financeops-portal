@@ -310,7 +310,7 @@ describe("Shamrock Recon (manual, monthly on the 2nd)", () => {
     expect(c.label).toBe("October 2026");
     expect(c.windowStart).toBe(fromPht(2026, 11, 2, 0));
     expect(c.deadline).toBe(fromPht(2026, 11, 4, 23, 59));
-    expect(rep.steps.map(s => s.key)).toEqual(["export", "raw"]);
+    expect(rep.steps.map(s => s.key)).toEqual(["export", "raw", "micah"]);
     expect(rep.steps.every(s => s.kind === "manual")).toBe(true);
     expect(rep.steps.find(s => s.key === "raw")?.autoAlso).toBe(true);
   });
@@ -320,7 +320,7 @@ describe("Shamrock Recon (manual, monthly on the 2nd)", () => {
     expect(cycleStatus(rep, c, none, fromPht(2026, 11, 2, 10))).toBe("due");
     expect(cycleStatus(rep, c, none, fromPht(2026, 11, 4, 12))).toBe("due");
     expect(cycleStatus(rep, c, none, NOV5)).toBe("overdue");
-    const all = stepStates(rep, c, undefined, { [`${c.periodKey}|export`]: true, [`${c.periodKey}|raw`]: true });
+    const all = stepStates(rep, c, undefined, { [`${c.periodKey}|export`]: true, [`${c.periodKey}|raw`]: true, [`${c.periodKey}|micah`]: true });
     expect(cycleStatus(rep, c, all, NOV5)).toBe("done");
   });
   it("Raw tab check: Invoice/Credit rows dated in the data month tick the Raw step and (implied) the export step; a person's untick wins", () => {
