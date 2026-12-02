@@ -112,7 +112,7 @@ export const ReportTrackerPage: React.FC = () => {
   const watchedCycles = useMemo(() => {
     const out: Cycle[] = [];
     for (const { view } of views) { out.push(view.active); if (view.previous) out.push(view.previous); }
-    for (const c of [...out]) out.push(...relatedCycles(c)); // Month-End Close mirrors Toast / CPRO Monthly / Tebra
+    for (const c of [...out]) out.push(...relatedCycles(c)); // Month-End Close mirrors Toast / CPRO Monthly / the weekly reports
     const seen = new Set<string>();
     return out.filter(c => !seen.has(c.periodKey) && !!seen.add(c.periodKey));
   }, [views]);
@@ -477,9 +477,8 @@ export const ReportTrackerPage: React.FC = () => {
                   <li>All times are <b>Philippine Time</b>. The schedule: FTA Tue 5–7 PM · CPRO Weekly Mon 5–7 PM (ready by 7) · CPRO Monthly the 3rd (deadline the 6th) · Toast Recon the 4th–5th.</li>
                   <li>On the FTA card, <b>No report this week (school break)</b> marks a week as having nothing to run (Undo is one click); otherwise it would show Overdue every Tuesday of a break.</li>
                   <li><b>Weekends:</b> there is no work on weekends. If the 3rd (CPRO Monthly) or the 4th (Toast Recon) lands on a Saturday or Sunday, the card shows an amber "Weekend" note, the run moves to the following Monday, and the card shows as upcoming (never Overdue) until then. The same applies when a deadline falls on a weekend. The Slack check follows the same rule.</li>
-                  <li><b>Tebra Claims Report</b> (MSDx) is a manual report: download from Tebra after the Tuesday payables meeting, upload to the MSDx dashboard, check the dashboard and sheet, tell Team Lutang, then a final check. It is due Wednesday about 8 PM PHT and shows Overdue after that if any step is open. The upload step is also confirmed automatically when the dashboard's Change Log shows an upload that week; if an upload changed nothing it is not logged, so tick it yourself. "Dashboard and sheet checked" and "Final verification" also turn done by themselves: code reads only the Claim ID and Date of Service columns of the dashboard's sheet and checks that the newest service date is in the report week, that every claim reached the Claims tab the dashboard reads, and that the upload was logged. A week with no new visits shows nothing newer, so tick those yourself.</li>
                   <li><b>CPRO steps checked from the sheets:</b> Weekly "sheet checked" turns done when the week's tab total on the Amazon Sales Report matches CPRO Sales All Time; "dashboard" turns done when the week's row (with figures) is on the Hub Stats tab. Monthly "Website &amp; Storage" turns done when the month's Web and Storage tabs exist and are filled; "Brand Payout" when the Payout Summary has the Website Sales and Storage Fee rows for that month; "dashboard" when all of those are in place. Your tick always counts and an untick wins.</li>
-                  <li><b>Month-End Close</b> (blue) covers the PREVIOUS month's numbers: the September close opens Oct 1 and is due Oct 7; the October close opens Nov 1. Rows are grouped under Ruby's, CPRO, General, MSDx and Close. Most rows follow the other cards; the weekly rows (FTA, CPRO Weekly, Tebra) need every week of the month done (FTA = Mondays in the month, CPRO Weekly = weeks ending in the month, Tebra = Wednesdays in the month). Bank statements read the Bank Statements page (E1, 4G and 4YR not counted). <b>Final review and close</b> is yours to tick and counts every earlier row as done.</li>
+                  <li><b>Month-End Close</b> (blue) covers the PREVIOUS month's numbers: the September close opens Oct 1 and is due Oct 7; the October close opens Nov 1. Rows are grouped under Ruby's, CPRO, General and Close. Most rows follow the other cards; the weekly rows (FTA, CPRO Weekly) need every week of the month done (FTA = Mondays in the month, CPRO Weekly = weeks ending in the month). Bank statements read the Bank Statements page (E1, 4G and 4YR not counted). <b>Final review and close</b> is yours to tick and counts every earlier row as done.</li>
                   <li><b>Reminder pop-up</b> (Norlan only): while the portal is open, a pop-up lists every report with steps still pending, plus your open tasks and reminders from the Tasks section. Remind me later / Dismiss for today / Open Report Tracker.</li>
                   <li><b>Steps are in order:</b> if a later step is done (ticked, or confirmed automatically), the earlier ones show as done too, marked "a later step is done". Untick one to override it. On CPRO Monthly, Ad Spend, Website &amp; Storage and Brand Payout can be done in any order, so they do not imply each other.</li>
                   <li><b>Sales All Time</b> is checked by content: the period's date range must be listed with a total. When you edited the sheet does not matter.</li>
@@ -653,8 +652,8 @@ export const ReportTrackerPage: React.FC = () => {
                               )}
                             </div>
                             {s.from ? (
-                              (s.from.report === "tebra" || s.from.step === "*") ? (
-                                <div className={`text-[11px] ${muted}`}>{(() => { const w = weeklyReportsDone(b.cycle, s.from!.report as "tebra" | "cprow" | "fta", flatChecks, unticked, auto); return `${w.done} of ${w.total} weekly reports done · needs all of them`; })()}</div>
+                              s.from.step === "*" ? (
+                                <div className={`text-[11px] ${muted}`}>{(() => { const w = weeklyReportsDone(b.cycle, s.from!.report as "cprow" | "fta", flatChecks, unticked, auto); return `${w.done} of ${w.total} weekly reports done · needs all of them`; })()}</div>
                               ) : null
                             ) : (s.kind === "auto" || s.autoAlso) && autoLine(b.cycle.periodKey, s.key, a, checks)}
                             {b.implied.has(s.key) && (
@@ -715,7 +714,7 @@ export const ReportTrackerPage: React.FC = () => {
             </div>
         );
         const by = Object.fromEntries(blocks.map(x => [x.rep.id, x])) as Record<string, (typeof blocks)[number] | undefined>;
-        const open = ["fta", "cprow", "cprom", "toast", "tebra", "close"].filter(id => (by[id]?.list.length ?? 0) > 0);
+        const open = ["fta", "cprow", "cprom", "toast", "close"].filter(id => (by[id]?.list.length ?? 0) > 0);
         return (
           <>
             {open.length === 0 && (
@@ -765,7 +764,7 @@ export const ReportTrackerPage: React.FC = () => {
               </div>
               {REPORTS.map(rep => {
                 const rows = history.filter(h => h.reportId === rep.id);
-                const weekly = rep.id === "fta" || rep.id === "cprow" || rep.id === "tebra";
+                const weekly = rep.id === "fta" || rep.id === "cprow";
                 const groups: { key: string; label: string; rows: typeof rows }[] = [];
                 if (weekly) {
                   for (const r of rows) {

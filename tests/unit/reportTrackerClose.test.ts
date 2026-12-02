@@ -1,4 +1,4 @@
-/** Month-End Close card: mirrors Toast / CPRO Monthly / Tebra, bank statements check, due the 7th. */
+/** Month-End Close card: mirrors Toast / CPRO Monthly / the weekly reports, bank statements check, due the 7th. */
 import { describe, expect, it } from "vitest";
 import {
   AUTO_PREFIX, bankStatementsFromGrid, cycleStatus, cycleView, cyclesAround, relatedCycles,
@@ -19,7 +19,7 @@ describe("close cycle", () => {
   });
   it("mirrors Toast, CPRO Monthly and the weekly reports of the month", () => {
     const keys = relatedCycles(close).map(c => c.periodKey);
-    expect(keys).toEqual(["toast:2026-09", "cprom:2026-09", "tebra:2026-09-02", "tebra:2026-09-09", "tebra:2026-09-16", "tebra:2026-09-23", "tebra:2026-09-30", "cprow:2026-09-07", "cprow:2026-09-14", "cprow:2026-09-21", "cprow:2026-09-28", "fta:2026-09-07", "fta:2026-09-14", "fta:2026-09-21", "fta:2026-09-28"]);
+    expect(keys).toEqual(["toast:2026-09", "cprom:2026-09", "cprow:2026-09-07", "cprow:2026-09-14", "cprow:2026-09-21", "cprow:2026-09-28", "fta:2026-09-07", "fta:2026-09-14", "fta:2026-09-21", "fta:2026-09-28"]);
   });
 });
 
@@ -28,7 +28,7 @@ describe("close steps", () => {
   it("follow the other cards and the bank check", () => {
     const checks = flatDone([
       "toast:2026-09|auto:run", "toast:2026-09|micah", "cprom:2026-09|auto:run", "cprom:2026-09|auto:alltime", "cprom:2026-09|auto:adspend",
-      "cprom:2026-09|webstorage", "cprom:2026-09|payout", "cprom:2026-09|dashboard", "cprom:2026-09|micah", ...["09-02", "09-09", "09-16", "09-23", "09-30"].map(d => `tebra:2026-${d}|final`),
+      "cprom:2026-09|webstorage", "cprom:2026-09|payout", "cprom:2026-09|dashboard", "cprom:2026-09|micah",
       ...["09-07", "09-14", "09-21", "09-28"].flatMap(d => ["auto:run", "auto:alltime", "sheet", "dashboard", "tonie"].map(k => `cprow:2026-${d}|${k}`)),
       ...["09-07", "09-14", "09-21", "09-28"].flatMap(d => ["auto:run", "auto:invoice", "monica", "checked", "mark", "approved", "client"].map(k => `fta:2026-${d}|${k}`)),
     ]);
@@ -71,13 +71,10 @@ describe("FTA needs every week of the month", () => {
   });
 });
 
-describe("MSDx needs every weekly report", () => {
-  it("one missing week keeps the step open", () => {
-    const weeks = ["09-02", "09-09", "09-16", "09-23", "09-30"];
-    const some = Object.fromEntries(weeks.slice(0, 4).map(d => [`tebra:2026-${d}|final`, true]));
-    expect(stepStates(rep, close, undefined, some, undefined, {}).msdx).toBe("open");
-    const all = { ...some, "tebra:2026-09-30|final": true };
-    expect(stepStates(rep, close, undefined, all, undefined, {}).msdx).toBe("done");
+describe("Tebra is no longer part of the close", () => {
+  it("has no MSDx row and no Tebra cycles", () => {
+    expect(rep.steps.some(s => s.key === "msdx")).toBe(false);
+    expect(relatedCycles(close).some(c => String(c.reportId) === "tebra")).toBe(false);
   });
 });
 
@@ -128,21 +125,21 @@ describe("review tasks follow their step", () => {
 
 describe("due-date notification for finished reports", () => {
   const ck = (done: boolean): CheckRow => ({ done, at: "", by: "x", evidence: "" });
-  const NOW_TEBRA = Date.UTC(2026, 10, 11, 12, 30); // Wed Nov 11 2026, 8:30 PM PHT (deadline day)
-  const allTebra: Record<string, CheckRow> = {};
-  for (const k of ["download", "upload", "check", "lutang", "final"]) allTebra[`tebra:2026-11-11|${k}`] = ck(true);
+  const NOW_FTA = Date.UTC(2026, 10, 10, 11, 30); // Tue Nov 10 2026, 7:30 PM PHT (FTA deadline day)
+  const allFta: Record<string, CheckRow> = {};
+  for (const k of ["auto:run", "monica", "checked", "auto:invoice", "mark", "approved", "client"]) allFta[`fta:2026-11-09|${k}`] = ck(true);
   it("lists a finished report on its due date", () => {
-    const r = dueTodayReports(NOW_TEBRA, allTebra).find(x => x.cycle.periodKey === "tebra:2026-11-11");
+    const r = dueTodayReports(NOW_FTA, allFta).find(x => x.cycle.periodKey === "fta:2026-11-09");
     expect(r?.done).toBe(true);
   });
   it("marks it not done while a step is open", () => {
-    const part = { ...allTebra, "tebra:2026-11-11|final": ck(false) };
-    const r = dueTodayReports(NOW_TEBRA, part).find(x => x.cycle.periodKey === "tebra:2026-11-11");
+    const part = { ...allFta, "fta:2026-11-09|client": ck(false) };
+    const r = dueTodayReports(NOW_FTA, part).find(x => x.cycle.periodKey === "fta:2026-11-09");
     expect(r?.done).toBe(false);
   });
   it("does not list it the next day", () => {
-    const next = Date.UTC(2026, 10, 12, 4, 0); // Thu Nov 12 noon PHT
-    expect(dueTodayReports(next, allTebra).some(x => x.cycle.periodKey === "tebra:2026-11-11")).toBe(false);
+    const next = Date.UTC(2026, 10, 11, 4, 0); // Wed Nov 11 noon PHT
+    expect(dueTodayReports(next, allFta).some(x => x.cycle.periodKey === "fta:2026-11-09")).toBe(false);
   });
 });
 
@@ -153,8 +150,8 @@ describe("calendar events carry their period", () => {
     expect(day.length).toBeGreaterThan(0);
     expect(day.every(e => !!e.periodKey)).toBe(true);
     const back = plannedCalendarEvents(now, 0, 30);
-    expect(back.some(e => e.periodKey === "tebra:2026-11-11")).toBe(true);
-    expect(day.some(e => e.periodKey === "tebra:2026-11-11")).toBe(false);
+    expect(back.some(e => e.periodKey === "fta:2026-11-09")).toBe(true);
+    expect(day.some(e => e.periodKey === "fta:2026-11-09")).toBe(false);
   });
 });
 

@@ -98,7 +98,7 @@ export function relative(ms: number, now: number): string {
 
 // ─── Report definitions ──────────────────────────────────────────────────────
 
-export type ReportId = "fta" | "cprow" | "cprom" | "toast" | "tebra" | "close";
+export type ReportId = "fta" | "cprow" | "cprom" | "toast" | "close";
 export type StepKind = "auto" | "manual";
 export interface StepDef {
   key: string; label: string; kind: StepKind; hint?: string;
@@ -190,27 +190,10 @@ export const REPORTS: ReportDef[] = [
     links: [{ label: "Toast Recon Sheet", url: sheetUrl(SRC.toastRecon) }],
   },
   {
-    id: "tebra", name: "Tebra Claims Report", cadence: "Every Wednesday · download after the Tuesday payables meeting · due about 8 PM PHT", script: "Manual (downloaded from Tebra)", accent: MSDX_HEX,
-    entity: { label: "MSDx", hex: MSDX_HEX, textHex: MSDX_TEXT_HEX },
-    overdueRule: "strict",
-    steps: [
-      { key: "download", label: "Report downloaded from Tebra (after the Tuesday payables meeting)", kind: "manual" },
-      { key: "upload",   label: "Report uploaded to the MSDx dashboard", kind: "manual", autoAlso: true },
-      { key: "check",    label: "Dashboard and sheet checked — the new data shows", kind: "manual", autoAlso: true },
-      { key: "lutang",   label: "Team Lutang told the Tebra report is on the dashboard (Slack)", kind: "manual" },
-      { key: "final",    label: "Final verification on the dashboard", kind: "manual", autoAlso: true },
-    ],
-    links: [
-      { label: "MSDx Dashboard", url: MSDX_DASHBOARD_URL },
-      { label: "Dashboard Sheet", url: MSDX_SHEET_URL },
-      { label: "Tebra Claims", url: TEBRA_URL },
-    ],
-  },
-  {
     id: "close", name: "Month-End Close", cadence: "Opens the 1st of the NEXT month · due the 7th (PHT) · e.g. the September close opens Oct 1, due Oct 7", script: "Mostly mirrors the other cards", accent: "#3b82f6",
     entity: { label: "All", hex: "#3b82f633", textHex: "#60a5fa" },
     overdueRule: "all",
-    parallel: ["toast_run", "toast_micah", "fta_weeks", "cprom_run", "cprom_alltime", "cprom_adspend", "cprom_webstorage", "cprom_payout", "cprom_dashboard", "cprom_micah", "cprow_weeks", "bank", "msdx"],
+    parallel: ["toast_run", "toast_micah", "fta_weeks", "cprom_run", "cprom_alltime", "cprom_adspend", "cprom_webstorage", "cprom_payout", "cprom_dashboard", "cprom_micah", "cprow_weeks", "bank"],
     steps: [
       { key: "toast_run",        label: "Ruby's · Toast Recon script run", kind: "auto", from: { report: "toast", step: "run" } },
       { key: "toast_micah",      label: "Ruby's · Micah informed (Toast Recon)", kind: "auto", from: { report: "toast", step: "micah" } },
@@ -224,14 +207,12 @@ export const REPORTS: ReportDef[] = [
       { key: "cprom_micah",      label: "CPRO · Micah informed (CPRO Monthly)", kind: "auto", from: { report: "cprom", step: "micah" } },
       { key: "cprow_weeks",      label: "CPRO · every weekly report of the month done (weeks ending in the month)", kind: "auto", from: { report: "cprow", step: "*" } },
       { key: "bank",             label: "General · bank statements for the month downloaded (Bank Statements page; E1, 4G and 4YR not counted)", kind: "auto" },
-      { key: "msdx",             label: "MSDx · every weekly Tebra report of the month done and verified (Wednesdays in the month)", kind: "auto", from: { report: "tebra", step: "final" } },
       { key: "final",            label: "Final review and close", kind: "manual" },
     ],
     links: [
       { label: "Bank Statements sheet", url: sheetUrl(SRC.bankStatements) },
       { label: "Toast Recon Sheet", url: sheetUrl(SRC.toastRecon) },
       { label: "Amazon Sales Report", url: sheetUrl(SRC.amazonSales) },
-      { label: "MSDx Dashboard", url: MSDX_DASHBOARD_URL },
     ],
   },
 ];
@@ -277,16 +258,6 @@ function cpro1Weekly(mon: { y: number; m: number; d: number }): Cycle {
     rangeText: `${pad(sun.m)}/${pad(sun.d)}/${sun.y}-${pad(sat.m)}/${pad(sat.d)}/${sat.y}`,
   };
 }
-/** Tebra Claims Report: due Wednesday ~8 PM PHT; the card opens Tuesday 11:30 PM PHT (when the payables meeting ends). */
-function tebraCycle(wed: { y: number; m: number; d: number }): Cycle {
-  const tue = addDays(wed, -1);
-  const nextTue = addDays(wed, 6);
-  return {
-    reportId: "tebra", periodKey: `tebra:${isoDate(wed)}`, label: `Due Wed ${MONTHS[wed.m - 1].slice(0, 3)} ${wed.d}`,
-    windowStart: fromPht(tue.y, tue.m, tue.d, 23, 30), windowEnd: fromPht(wed.y, wed.m, wed.d, 20), deadline: fromPht(wed.y, wed.m, wed.d, 20),
-    nextStart: fromPht(nextTue.y, nextTue.m, nextTue.d, 23, 30),
-  };
-}
 function dataMonthOf(y: number, m: number) { // month BEFORE (y,m)
   const pm = m === 1 ? 12 : m - 1, py = m === 1 ? y - 1 : y;
   return { y: py, m: pm, lastDay: lastDayOfMonth(py, pm) };
@@ -322,14 +293,12 @@ function closeCycle(y: number, m: number): Cycle {
     nextStart: fromPht(ny, nm, 1, 0), month: dm,
   };
 }
-/** The other cards a Month-End Close card mirrors (Toast Recon, CPRO Monthly, the first Tebra report of the month). */
+/** The other cards a Month-End Close card mirrors (Toast Recon, CPRO Monthly, the weekly CPRO and FTA reports of the month). */
 export function relatedCycles(c: Cycle): Cycle[] {
   if (c.reportId !== "close") return [];
   const t = toPht(c.windowStart);
-  // Tebra is weekly: every Wednesday report inside the data month (a report belongs to the month its Wednesday falls in)
   const weeks: Cycle[] = [];
   const dm = c.month!;
-  for (let d = 1; d <= dm.lastDay; d++) { if (toPht(fromPht(dm.y, dm.m, d, 12)).dow === 3) weeks.push(tebraCycle({ y: dm.y, m: dm.m, d })); }
   // CPRO Weekly runs Monday for the Sun–Sat week before; count the weeks that END (Saturday) inside the data month
   for (let d = 1; d <= dm.lastDay; d++) {
     if (toPht(fromPht(dm.y, dm.m, d, 12)).dow === 6) weeks.push(cpro1Weekly(addDays({ y: dm.y, m: dm.m, d }, 2)));
@@ -341,14 +310,14 @@ export function relatedCycles(c: Cycle): Cycle[] {
   return [toastCycle(t.y, t.m), cproMonthly(t.y, t.m), ...weeks];
 }
 
-/** Weekly reports (Tebra, CPRO Weekly, FTA) a close card needs: how many are fully done out of how many. */
-export function weeklyReportsDone(close: Cycle, report: "tebra" | "cprow" | "fta", checks: Record<string, boolean>, unticked?: Set<string>, allAuto?: AutoByPeriod): { done: number; total: number } {
+/** Weekly reports (CPRO Weekly, FTA) a close card needs: how many are fully done out of how many. */
+export function weeklyReportsDone(close: Cycle, report: "cprow" | "fta", checks: Record<string, boolean>, unticked?: Set<string>, allAuto?: AutoByPeriod): { done: number; total: number } {
   const subs = relatedCycles(close).filter(r => r.reportId === report);
   const rep = reportById(report);
   const done = subs.filter(sub => {
     if (checks[`${sub.periodKey}|${SKIP_STEP}`]) return true;
     const st = stepStatesEx(rep, sub, allAuto?.[sub.periodKey], checks, unticked, allAuto).states;
-    return report === "tebra" ? st.final === "done" : rep.steps.every(x => st[x.key] === "done");
+    return rep.steps.every(x => st[x.key] === "done");
   }).length;
   return { done, total: subs.length };
 }
@@ -357,14 +326,14 @@ export function weeklyReportsDone(close: Cycle, report: "tebra" | "cprow" | "fta
 export function cyclesAround(reportId: ReportId, now: number): Cycle[] {
   const out: Cycle[] = [];
   const t = toPht(now);
-  if (reportId === "fta" || reportId === "cprow" || reportId === "tebra") {
+  if (reportId === "fta" || reportId === "cprow") {
     for (let i = -30; i <= 11; i++) {
       const day = addDays(t, i * 7);
       // snap to the cycle weekday in that week
-      const want = reportId === "fta" ? 2 : reportId === "tebra" ? 3 : 1;
+      const want = reportId === "fta" ? 2 : 1;
       const delta = want - day.dow;
       const d = addDays(day, delta);
-      out.push(reportId === "fta" ? ftaCycle(d) : reportId === "tebra" ? tebraCycle(d) : cpro1Weekly(d));
+      out.push(reportId === "fta" ? ftaCycle(d) : cpro1Weekly(d));
     }
   } else {
     for (let i = -8; i <= 3; i++) {
@@ -469,7 +438,7 @@ export function stepStatesEx(
         const all = reportById(sub.reportId).steps.map(x => st[x.key]);
         return all.every(x => x === "done") ? "done" : all.some(x => x === "open") ? "open" : "unknown";
       });
-      // weekly reports (Tebra): the step is done only when EVERY week of the month is done
+      // weekly reports (CPRO Weekly, FTA): the step is done only when EVERY week of the month is done
       states[s.key] = !subs.length ? "unknown" : subStates.every(x => x === "done") ? "done" : subStates.some(x => x === "open") ? "open" : "unknown";
     }
     else if (s.kind === "manual" && s.autoAlso) {
@@ -1045,7 +1014,7 @@ export async function runAutoChecks(token: string, cycles: Cycle[], confirmed: S
   const anyNeeds = (rids: ReportId[], step: string) => rids.some(r => needs(r, step));
   const none = Promise.resolve(null);
 
-  const [ftaTabs, amzTabs, usuFiles, allTimeWeek, allTimeMonth, toastCol, adGrid, tebraLog, tebraRaw, tebraClaims, hubStats, wsTitles, payoutGrid, bankGrid] = await Promise.all([
+  const [ftaTabs, amzTabs, usuFiles, allTimeWeek, allTimeMonth, toastCol, adGrid, hubStats, wsTitles, payoutGrid, bankGrid] = await Promise.all([
     needs("fta", "run") ? settle(sheetTitles(token, SRC.ftaSheet)) : none,
     anyNeeds(["cprow", "cprom"], "run") || needs("cprow", "sheet") ? settle(sheetTitles(token, SRC.amazonSales)) : none,
     needs("fta", "invoice") ? settle(gfetch(token, `${D}?q=${q(`'${SRC.usuFolder}' in parents and trashed=false`)}&orderBy=createdTime%20desc&pageSize=15&fields=files(id,name,createdTime)&supportsAllDrives=true&includeItemsFromAllDrives=true`)) : none,
@@ -1053,9 +1022,6 @@ export async function runAutoChecks(token: string, cycles: Cycle[], confirmed: S
     needs("cprom", "alltime") ? settle(readRange(token, SRC.salesAllTime, "'Amazon Month over Month'!A4:B400")) : none,
     needs("toast", "run") ? settle(readRange(token, SRC.toastRecon, "'Toast Data'!E:E")) : none,
     needs("cprom", "adspend") ? settle(readRange(token, SRC.adSpend, "A1:Z30")) : none,
-    needs("tebra", "upload") ? settle(readRange(token, SRC.msdxDashboard, "'Change Log'!A2:A5000")) : none,
-    needs("tebra", "check") || needs("tebra", "final") ? settle(readRange(token, SRC.msdxDashboard, "'Raw Data'!B2:C5000")) : none,
-    needs("tebra", "check") || needs("tebra", "final") ? settle(readRange(token, SRC.msdxDashboard, "Claims!B6:C5000")) : none,
     needs("cprow", "dashboard") ? settle(readRange(token, SRC.hub, "Stats!A1:C4000")) : none,
     needs("cprom", "webstorage") || needs("cprom", "dashboard") ? settle(sheetTitles(token, SRC.webStorage)) : none,
     needs("cprom", "payout") || needs("cprom", "dashboard") ? settle(readRange(token, SRC.brandPayout, "'Payout Summary'!A1:C800")) : none,
@@ -1092,22 +1058,6 @@ export async function runAutoChecks(token: string, cycles: Cycle[], confirmed: S
         const src = c.reportId === "cprow" ? allTimeWeek : allTimeMonth;
         if (isErr(src)) { m.alltime = unknown(src.__err); errors.push("Sales All Time: " + src.__err.message); }
         else if (src) m.alltime = allTimeFromGrid(src as string[][], c);
-      }
-    }
-    if (c.reportId === "tebra" && want.has("upload")) {
-      if (isErr(tebraLog)) { m.upload = unknown(tebraLog.__err); errors.push("MSDx dashboard: " + tebraLog.__err.message); }
-      else if (tebraLog) m.upload = uploadFromChangeLog(tebraLog as string[][], c);
-    }
-    if (c.reportId === "tebra" && (want.has("check") || want.has("final"))) {
-      const bad = isErr(tebraRaw) ? tebraRaw : isErr(tebraClaims) ? tebraClaims : null;
-      if (bad) {
-        for (const k of ["check", "final"]) if (want.has(k)) m[k] = unknown(bad.__err);
-        errors.push("MSDx dashboard: " + bad.__err.message);
-      } else if (tebraRaw && tebraClaims) {
-        const uploaded = confirmed.has(`${c.periodKey}|upload`) || m.upload?.state === "ok";
-        const r = tebraDataChecks(tebraRaw as string[][], tebraClaims as string[][], c, uploaded);
-        if (want.has("check")) m.check = r.check;
-        if (want.has("final")) m.final = r.final;
       }
     }
     if (c.reportId === "cprow" && want.has("sheet")) {
@@ -1363,7 +1313,7 @@ export function plannedCalendarEvents(now: number, horizonDays = 45, backDays = 
         const dl = toPht(c.deadline);
         add({
           title: `📊 ${rep.name} — ${MONTHS[c.month!.m - 1]} close opens (for ${MONTHS[c.month!.m - 1]} numbers)`, date: isoDate(w), time: "09:00",
-          description: `The ${MONTHS[c.month!.m - 1]} close (covers ${MONTHS[c.month!.m - 1]} numbers) opens today and is due the 7th. Most steps tick themselves as the Toast, CPRO Monthly, bank-statement and Tebra checks land; the last step is your final review.`,
+          description: `The ${MONTHS[c.month!.m - 1]} close (covers ${MONTHS[c.month!.m - 1]} numbers) opens today and is due the 7th. Most steps tick themselves as the Toast, CPRO Monthly, bank-statement checks land; the last step is your final review.`,
         });
         add({
           title: `⏰ ${rep.name} — ${MONTHS[c.month!.m - 1]} close due`, date: isoDate(dl), time: "17:00",
@@ -1373,18 +1323,10 @@ export function plannedCalendarEvents(now: number, horizonDays = 45, backDays = 
       }
       const steps = rep.steps.map(s => `• ${s.label}`).join("\n");
       add({
-        title: `📊 ${rep.name} — ${rep.id === "toast" ? "run today (data ready)" : rep.id === "tebra" ? "download after the payables meeting" : "run script (5–7 PM PHT)"}`,
-        date: isoDate(w), time: rep.id === "toast" ? "09:00" : rep.id === "tebra" ? "23:30" : "17:00",
+        title: `📊 ${rep.name} — ${rep.id === "toast" ? "run today (data ready)" : "run script (5–7 PM PHT)"}`,
+        date: isoDate(w), time: rep.id === "toast" ? "09:00" : "17:00",
         description: `${rep.script} · period: ${c.label}\n${steps}\n(Tracked on Report Tracker; times are Philippine Time.)`,
       });
-      if (rep.id === "tebra") {
-        const dl = toPht(c.deadline);
-        add({
-          title: `⏰ ${rep.name} — due today (upload, check, tell Lutang, final check)`,
-          date: isoDate(dl), time: "20:00",
-          description: `Upload to the MSDx dashboard, check the dashboard and sheet, tell Team Lutang, final verification. Period: ${c.label}.`,
-        });
-      }
       if (rep.id === "cprom") {
         const dl = toPht(c.deadline);
         add({

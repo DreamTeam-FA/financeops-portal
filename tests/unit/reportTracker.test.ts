@@ -5,7 +5,7 @@
 import { describe, it, expect } from "vitest";
 import {
   adSpendFromGrid, cycleStatus, cycleView, fmtPht, fromPht, historyRows, isoDate, latestDateIn, plannedCalendarEvents,
-  reportById, stepStates, stepStatesEx, explicitUnticks, allTimeFromGrid, uploadFromChangeLog, tebraDataChecks, reminderItems, reminderTasks, draftNotes, weeklyTabTotal, sheetCheckWeekly, hubWeekPresent, webStorageTabTitles, payoutRowsPresent, toPht, cyclesAround, weekendShift, amazonTabMatches,
+  REPORTS, reportById, stepStates, stepStatesEx, explicitUnticks, allTimeFromGrid, uploadFromChangeLog, tebraDataChecks, reminderItems, reminderTasks, draftNotes, weeklyTabTotal, sheetCheckWeekly, hubWeekPresent, webStorageTabTitles, payoutRowsPresent, toPht, cyclesAround, weekendShift, amazonTabMatches,
 } from "../../src/services/reportTrackerService";
 
 // Thu Oct 1, 2026 3:10 PM PHT  (= 07:10 UTC)
@@ -294,59 +294,30 @@ describe("Amazon monthly tab matching (hand-typed tab names)", () => {
   });
 });
 
-describe("Tebra Claims Report (manual, MSDx)", () => {
-  const WED_10AM = fromPht(2026, 10, 14, 10); // Wed Oct 14, 10 AM PHT
-  const rep = reportById("tebra");
-  it("cycle: opens Tue 11:30 PM PHT, due Wed 8 PM PHT, keyed by the Wednesday", () => {
-    const c = cycleView("tebra", WED_10AM).active;
-    expect(c.periodKey).toBe("tebra:2026-10-14");
-    expect(c.label).toBe("Due Wed Oct 14");
-    expect(c.windowStart).toBe(fromPht(2026, 10, 13, 23, 30));
-    expect(c.deadline).toBe(fromPht(2026, 10, 14, 20, 0));
-    expect(c.nextStart).toBe(fromPht(2026, 10, 20, 23, 30));
-    expect(rep.steps.map(s => s.key)).toEqual(["download", "upload", "check", "lutang", "final"]);
-  });
-  it("status: due before 8 PM Wed, Overdue after if anything is open (even with nothing ticked), Done when all ticked", () => {
-    const c = cycleView("tebra", WED_10AM).active;
-    const none = stepStates(rep, c, undefined, {});
-    expect(cycleStatus(rep, c, none, WED_10AM)).toBe("due");
-    expect(cycleStatus(rep, c, none, fromPht(2026, 10, 14, 21))).toBe("overdue");
-    const k = (s: string) => `${c.periodKey}|${s}`;
-    const all = stepStates(rep, c, undefined, Object.fromEntries(rep.steps.map(s => [k(s.key), true])));
-    expect(cycleStatus(rep, c, all, fromPht(2026, 10, 14, 21))).toBe("done");
-    expect(cycleStatus(rep, c, none, fromPht(2026, 10, 13, 12))).not.toBe("overdue"); // the previous run is still the active card until Tue 11:30 PM
-  });
-  it("upload: counted from the dashboard Change Log timestamps of this week; a person's tick also counts; an untick wins over the check", () => {
-    const c = cycleView("tebra", WED_10AM).active;
-    expect(uploadFromChangeLog([["2026-10-07 04:55:44"], ["2026-10-14 03:03:35"]], c).state).toBe("ok");
-    expect(uploadFromChangeLog([["2026-10-07 04:55:44"]], c).state).toBe("no");
-    expect(uploadFromChangeLog([["2026-10-21 03:00:00"]], c).state).toBe("no"); // next week's cycle
-    const k = `${c.periodKey}|upload`;
-    expect(stepStates(rep, c, { upload: { state: "ok" } }, {}).upload).toBe("done");
-    expect(stepStates(rep, c, { upload: { state: "no" } }, { [k]: true }).upload).toBe("done");
-    expect(stepStates(rep, c, { upload: { state: "ok" } }, { [k]: false }, new Set([k])).upload).toBe("open");
+describe("Tebra Claims Report is no longer tracked", () => {
+  it("is not in the report list, and the Month-End Close card has no MSDx row", () => {
+    expect(REPORTS.map(r => r.id)).toEqual(["fta", "cprow", "cprom", "toast", "close"]);
+    expect(reportById("close").steps.some(s => s.key === "msdx")).toBe(false);
   });
 });
 
 describe("reminder pop-up items", () => {
   it("lists open runs with their pending steps, overdue first; leaves out runs that have not opened or are skipped", () => {
-    const now = fromPht(2026, 10, 14, 21); // Wed Oct 14, 9 PM PHT: Tebra is past its 8 PM deadline
+    const now = fromPht(2026, 10, 12, 18); // Mon Oct 12, 6 PM PHT: the CPRO Weekly window is open
     const items = reminderItems(now, {});
-    const tebra = items.find(i => i.rep.id === "tebra");
-    expect(tebra?.status).toBe("overdue");
-    expect(tebra?.pending).toHaveLength(5);
-    expect(items[0].status).toBe("overdue");
-    // a skipped FTA week is left out
-    const fta = cycleView("fta", now).active;
-    const skipped = reminderItems(now, { [`${fta.periodKey}|skip`]: { done: true, at: "", by: "x", evidence: "" } });
-    expect(skipped.find(i => i.rep.id === "fta")).toBeUndefined();
+    expect(items.find(i => i.rep.id === "cprow")?.pending.length).toBeGreaterThan(0);
+    expect(items.find(i => i.rep.id === "tebra" as any)).toBeUndefined();
+    // a skipped week is left out
+    const cprow = cycleView("cprow", now).active;
+    const skipped = reminderItems(now, { [`${cprow.periodKey}|skip`]: { done: true, at: "", by: "x", evidence: "" } });
+    expect(skipped.find(i => i.rep.id === "cprow")).toBeUndefined();
   });
-  it("a finished Tebra run is not listed; auto steps that could not be read are not listed as pending", () => {
-    const now = fromPht(2026, 10, 14, 12);
-    const c = cycleView("tebra", now).active;
+  it("a finished run is not listed; auto steps that could not be read are not listed as pending", () => {
+    const now = fromPht(2026, 10, 13, 20);
+    const c = cycleView("fta", now).active;
     const done: Record<string, any> = {};
-    for (const s of reportById("tebra").steps) done[`${c.periodKey}|${s.key}`] = { done: true, at: "", by: "x", evidence: "" };
-    expect(reminderItems(now, done).find(i => i.rep.id === "tebra")).toBeUndefined();
+    for (const s of reportById("fta").steps) done[`${c.periodKey}|${s.key}`] = { done: true, at: "", by: "x", evidence: "" };
+    expect(reminderItems(now, done).find(i => i.rep.id === "fta")).toBeUndefined();
     const cpro = cycleView("cprow", fromPht(2026, 10, 12, 18)).active; // Mon 6 PM, window open, no auto results read
     const it = reminderItems(fromPht(2026, 10, 12, 18), {}).find(i => i.rep.id === "cprow");
     expect(it?.cycle.periodKey).toBe(cpro.periodKey);
@@ -354,38 +325,6 @@ describe("reminder pop-up items", () => {
   });
 });
 
-describe("Tebra dashboard checks (code reads only Claim ID + Date of Service)", () => {
-  const WED = fromPht(2026, 10, 14, 10);
-  const c = cycleView("tebra", WED).active; // report week Oct 5 - Oct 11
-  const rawOk = [["1", "9/29/2026"], ["2", "10/8/2026"], ["3", "3/17/2026"]];
-  const claimsOk = [["1", "9/29/2026"], ["2", "10/8/2026"], ["3", "3/17/2026"], ["4", "1/2/2026"]];
-  it("all good: newest service date in the report week, everything synced, upload logged", () => {
-    const r = tebraDataChecks(rawOk, claimsOk, c, true);
-    expect(r.check.state).toBe("ok");
-    expect(r.check.detail).toMatch(/Oct 8, 2026.*Oct 5.Oct 11/);
-    expect(r.final.state).toBe("ok");
-  });
-  it("new week not in the data yet -> both stay open and say why", () => {
-    const old = [["1", "9/29/2026"]];
-    const r = tebraDataChecks(old, old, c, true);
-    expect(r.check.state).toBe("no");
-    expect(r.final.state).toBe("no");
-  });
-  it("final waits for the sync to the Claims tab and for the logged upload", () => {
-    expect(tebraDataChecks(rawOk, [["1", "9/29/2026"]], c, true).final.detail).toMatch(/not in the Claims tab/);
-    expect(tebraDataChecks(rawOk, claimsOk, c, false).final.detail).toMatch(/no upload is logged/);
-    expect(tebraDataChecks(rawOk, claimsOk, c, false).check.state).toBe("ok");
-  });
-  it("no readable dates -> unknown (never claims open or done)", () => {
-    expect(tebraDataChecks([], [], c, true).check.state).toBe("unknown");
-  });
-  it("these steps are done by a person's tick or by the check, and an untick wins", () => {
-    const k = (s: string) => `${c.periodKey}|${s}`;
-    const rep = reportById("tebra");
-    expect(stepStates(rep, c, { check: { state: "ok" }, final: { state: "ok" } }, {}).final).toBe("done");
-    expect(stepStates(rep, c, { final: { state: "ok" } }, { [k("final")]: false }, new Set([k("final")])).final).toBe("open");
-  });
-});
 
 describe("reminder pop-up tasks", () => {
   it("lists only open tasks, soonest due first, no due date last", () => {
