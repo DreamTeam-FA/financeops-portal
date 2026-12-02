@@ -5,7 +5,7 @@
 import { describe, it, expect } from "vitest";
 import {
   adSpendFromGrid, cycleStatus, cycleView, fmtPht, fromPht, historyRows, isoDate, latestDateIn, plannedCalendarEvents,
-  REPORTS, reportById, shamrockRawFromGrid, relatedCycles, stepStates, stepStatesEx, explicitUnticks, allTimeFromGrid, uploadFromChangeLog, tebraDataChecks, reminderItems, reminderTasks, draftNotes, weeklyTabTotal, sheetCheckWeekly, hubWeekPresent, webStorageTabTitles, payoutRowsPresent, toPht, cyclesAround, weekendShift, amazonTabMatches,
+  REPORTS, reportById, toastPayrollRawFromCol, toastPayrollCleanup, shamrockRawFromGrid, relatedCycles, stepStates, stepStatesEx, explicitUnticks, allTimeFromGrid, uploadFromChangeLog, tebraDataChecks, reminderItems, reminderTasks, draftNotes, weeklyTabTotal, sheetCheckWeekly, hubWeekPresent, webStorageTabTitles, payoutRowsPresent, toPht, cyclesAround, weekendShift, amazonTabMatches,
 } from "../../src/services/reportTrackerService";
 
 // Thu Oct 1, 2026 3:10 PM PHT  (= 07:10 UTC)
@@ -296,8 +296,56 @@ describe("Amazon monthly tab matching (hand-typed tab names)", () => {
 
 describe("Tebra Claims Report is no longer tracked", () => {
   it("is not in the report list, and the Month-End Close card has no MSDx row", () => {
-    expect(REPORTS.map(r => r.id)).toEqual(["fta", "cprow", "cprom", "toast", "shamrock", "close"]);
+    expect(REPORTS.map(r => r.id)).toEqual(["fta", "cprow", "cprom", "toast", "shamrock", "toastpay", "close"]);
     expect(reportById("close").steps.some(s => s.key === "msdx")).toBe(false);
+  });
+});
+
+describe("Toast Payroll Audit (bi-weekly, check date every other Friday)", () => {
+  const rep = reportById("toastpay");
+  const WED = fromPht(2026, 12, 2, 10); // Wed Dec 2 2026
+  it("cycle: one run per pay period, every 14 days (Nov 6, Nov 20, Dec 4...); opens Monday of that week, due 1 day after the pay period date", () => {
+    const c = cycleView("toastpay", WED).active;
+    expect(c.periodKey).toBe("toastpay:2026-12-04");
+    expect(c.rangeText).toBe("12/4/2026");
+    expect(c.windowStart).toBe(fromPht(2026, 11, 30, 0));
+    expect(c.deadline).toBe(fromPht(2026, 12, 5, 23, 59));
+    expect(cyclesAround("toastpay", WED).map(x => x.periodKey)).toContain("toastpay:2026-11-06");
+    const keys = cyclesAround("toastpay", WED).map(x => x.periodKey);
+    expect(keys).toContain("toastpay:2026-11-20");
+    expect(keys).toContain("toastpay:2026-12-18");
+    expect(keys).not.toContain("toastpay:2026-12-11"); // the off week
+    expect(rep.steps.map(s => s.key)).toEqual(["download", "raw", "verify", "cleanup", "micah"]);
+  });
+  it("status: due until the day after the pay period, overdue after it with a step open, done when all are ticked", () => {
+    const c = cycleView("toastpay", WED).active;
+    const none = stepStates(rep, c, undefined, {});
+    expect(cycleStatus(rep, c, none, WED)).toBe("due");
+    expect(cycleStatus(rep, c, none, fromPht(2026, 12, 5, 10))).toBe("due");
+    expect(cycleStatus(rep, c, none, fromPht(2026, 12, 6, 10))).toBe("overdue");
+    const all = stepStates(rep, c, undefined, Object.fromEntries(rep.steps.map(s => [`${c.periodKey}|${s.key}`, true])));
+    expect(cycleStatus(rep, c, all, fromPht(2026, 12, 6, 10))).toBe("done");
+  });
+  it("raw check reads only the check date column: found -> ok, missing -> no, empty -> unknown", () => {
+    expect(toastPayrollRawFromCol([["12/4/2026"], ["12/4/2026"], ["11/20/2026"]], "12/4/2026")).toMatchObject({ state: "ok", detail: expect.stringContaining("2 employee rows") });
+    expect(toastPayrollRawFromCol([["11/20/2026"]], "12/4/2026").state).toBe("no");
+    expect(toastPayrollRawFromCol([], "12/4/2026").state).toBe("unknown");
+  });
+  it("cleanup only ticks once raw has the period AND the import tab is gone", () => {
+    const ok = toastPayrollRawFromCol([["12/4/2026"]], "12/4/2026");
+    const no = toastPayrollRawFromCol([["11/20/2026"]], "12/4/2026");
+    expect(toastPayrollCleanup(ok, ["Summary", "raw"]).state).toBe("ok");
+    expect(toastPayrollCleanup(ok, ["Summary", "raw", "import"]).state).toBe("no");
+    expect(toastPayrollCleanup(no, ["Summary", "raw"]).state).toBe("no"); // no import tab yet but nothing was added: must not tick early
+    expect(toastPayrollCleanup(undefined, ["raw"]).state).toBe("unknown");
+  });
+  it("a person's tick or untick always works on the auto steps", () => {
+    const c = cycleView("toastpay", WED).active;
+    const k = `${c.periodKey}|raw`;
+    const ok = toastPayrollRawFromCol([["12/4/2026"]], "12/4/2026");
+    expect(stepStates(rep, c, { raw: ok }, {}).raw).toBe("done");
+    expect(stepStates(rep, c, { raw: ok }, { [k]: false }, new Set([k])).raw).toBe("open");
+    expect(stepStates(rep, c, { raw: { state: "no" } }, { [k]: true }).raw).toBe("done");
   });
 });
 

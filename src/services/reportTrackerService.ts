@@ -37,6 +37,7 @@ export const SRC = {
   ftaSheet:       "1FvscPcijHOZHDj6G_VGCeYa9WI_HPMnwlmTkLSxGOo4", // Feeding the Athletes - Orders
   toastRecon:     "1cTKsnNSm6VzNnXYlQUyXbHSEt7Odx0VtAAk1Dcpy_aM", // Toast Recon
   shamrockRecon:  "12-Ch7g4C9HvbwotcB3ebvX64fhUTzlx-I_sfLdbIN_M", // Shamrock Recon (Raw tab = Shamrock invoice + credit exports)
+  toastPayroll:   "1_EpUCH1toonrhfhlFy0n31b6wuYq0trALG328eq8_F8", // Toast Payroll Audit (PAYROLL DATA with SSNs: only raw column B check dates and the tab names are ever read)
   amazonSales:    "1UK1n3sTGYpg5j7TdidpMH5HxYOtwKks5gckMWMui_XQ", // CPRO Amazon Sales report
   salesAllTime:   "1Vd_QvQHxuaibBW8BZt5EMZzHKDcztqXLqBNTH5DpROY", // CPRO SALES ALL TIME
   adSpend:        "1RoYMLak4KUTglvUuKNDgQ4MoAuPB4q1Cnyy33zfHcWU", // CPRO Ad Spend
@@ -99,7 +100,7 @@ export function relative(ms: number, now: number): string {
 
 // ─── Report definitions ──────────────────────────────────────────────────────
 
-export type ReportId = "fta" | "cprow" | "cprom" | "toast" | "shamrock" | "close";
+export type ReportId = "fta" | "cprow" | "cprom" | "toast" | "shamrock" | "toastpay" | "close";
 export type StepKind = "auto" | "manual";
 export interface StepDef {
   key: string; label: string; kind: StepKind; hint?: string;
@@ -206,6 +207,24 @@ export const REPORTS: ReportDef[] = [
     ],
   },
   {
+    id: "toastpay", name: "Toast Payroll Audit", cadence: "Every 14 days (bi-weekly pay period, named by its Friday check date) · due 1 day after the pay period date · about 20 min", script: "Manual (Toast Per Pay Period Employee Payroll Audit Report)", accent: RUBYS_HEX,
+    entity: { label: "Ruby's", hex: RUBYS_HEX, textHex: RUBYS_TEXT_HEX },
+    overdueRule: "strict",
+    steps: [
+      { key: "download", label: "Per Pay Period Employee Payroll Audit Report downloaded from Toast (newest pay period, all four Include boxes ticked, file renamed)", kind: "manual",
+        hint: "Toast > Payroll > Reports > Standard > search 'Pay Period Employee Payroll Audit' > Queue > pick the one pay period > tick Include Taxes, Earnings, Deductions, Demographics > Run Report. The file has SSNs and birth dates: never email or share it." },
+      { key: "raw",      label: "Pay period added to the top of the raw tab (employee rows, separator check row, repeated header row)", kind: "manual", autoAlso: true,
+        hint: "Check first that the newest check date in raw is not already this one (adding it twice doubles the payroll totals)." },
+      { key: "verify",   label: "Verified: check row all green TRUE, row count and Gross total match the download", kind: "manual" },
+      { key: "cleanup",  label: "Temporary 'import' tab deleted (it holds SSNs and birth dates)", kind: "manual", autoAlso: true },
+      { key: "micah",    label: "Micah informed (Slack)", kind: "manual" },
+    ],
+    links: [
+      { label: "Toast Payroll Audit Sheet", url: sheetUrl(SRC.toastPayroll) },
+      { label: "Toast", url: "https://www.toasttab.com/" },
+    ],
+  },
+  {
     id: "close", name: "Month-End Close", cadence: "Opens the 1st of the NEXT month · due the 7th (PHT) · e.g. the September close opens Oct 1, due Oct 7", script: "Mostly mirrors the other cards", accent: "#3b82f6",
     entity: { label: "All", hex: "#3b82f633", textHex: "#60a5fa" },
     overdueRule: "all",
@@ -302,6 +321,21 @@ function toastCycle(y: number, m: number): Cycle { // run on the 4th/5th of (y,m
   };
 }
 
+/** Toast Payroll Audit: bi-weekly, one run per pay period. Toast names each pay period by its check date (a Friday, every
+ *  14 days: ..., 2026-11-06, 11-20, 12-04, ...). The card opens the Monday of that week and is due ONE DAY AFTER the pay
+ *  period's date (end of day, PHT). `rangeText` holds the check date as M/D/YYYY (as in raw column B). */
+const TOASTPAY_ANCHOR = { y: 2026, m: 11, d: 20 };
+function toastPayCycle(fri: { y: number; m: number; d: number }): Cycle {
+  const mon = addDays(fri, -4), due = addDays(fri, 1);
+  const nextFri = addDays(fri, 14), nextMon = addDays(nextFri, -4);
+  return {
+    reportId: "toastpay", periodKey: `toastpay:${isoDate(fri)}`, label: `Pay period ${MONTHS[fri.m - 1].slice(0, 3)} ${fri.d} (due ${MONTHS[due.m - 1].slice(0, 3)} ${due.d})`,
+    windowStart: fromPht(mon.y, mon.m, mon.d, 0), windowEnd: fromPht(due.y, due.m, due.d, 23, 59), deadline: fromPht(due.y, due.m, due.d, 23, 59),
+    nextStart: fromPht(nextMon.y, nextMon.m, nextMon.d, 0),
+    rangeText: `${fri.m}/${fri.d}/${fri.y}`,
+  };
+}
+
 /** Shamrock Recon: opens the 2nd of (y,m) for the previous month (Shamrock cut-off is the 1st to the 30th); due the 4th. */
 function shamrockCycle(y: number, m: number): Cycle {
   const dm = dataMonthOf(y, m);
@@ -365,6 +399,8 @@ export function cyclesAround(reportId: ReportId, now: number): Cycle[] {
       const d = addDays(day, delta);
       out.push(reportId === "fta" ? ftaCycle(d) : cpro1Weekly(d));
     }
+  } else if (reportId === "toastpay") {
+    for (let k = -12; k <= 6; k++) out.push(toastPayCycle(addDays(TOASTPAY_ANCHOR, 14 * k)));
   } else {
     for (let i = -8; i <= 3; i++) {
       const mm = t.m + i;
@@ -988,6 +1024,35 @@ export function shamrockRawFromGrid(rows: string[][], month: { y: number; m: num
   return { state: "ok", detail: `${n} Invoice/Credit rows dated ${name} ${month.y} in the Raw tab (latest ${pad(d.getUTCMonth() + 1)}/${pad(d.getUTCDate())})` };
 }
 
+/**
+ * Toast Payroll Audit "raw" tab check: column B (Check Date(s)) holds this run's check date (M/D/YYYY). Only that one
+ * column is read: the tab also has SSNs, birth dates and addresses, which are never fetched.
+ */
+export function toastPayrollRawFromCol(col: string[][], checkDate: string): AutoResult {
+  if (!col || col.length === 0) return { state: "unknown", reason: "error", detail: "The raw tab came back empty" } as AutoResult;
+  const want = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(checkDate);
+  if (!want) return { state: "unknown", reason: "error", detail: "No check date for this run" } as AutoResult;
+  const key = (m: RegExpExecArray) => `${+m[1]}/${+m[2]}/${m[3]}`;
+  const target = key(want);
+  let n = 0;
+  for (const r of col) {
+    const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(String(r[0] ?? "").trim());
+    if (m && key(m) === target) n++;
+  }
+  return n > 0
+    ? { state: "ok", detail: `${n} employee rows with check date ${target} are in the raw tab` }
+    : { state: "no", detail: `No rows with check date ${target} in the raw tab yet` };
+}
+
+/** The temporary "import" tab must be gone, and only once the pay period is really in raw (so it can't tick early). */
+export function toastPayrollCleanup(raw: AutoResult | undefined, tabTitles: string[]): AutoResult {
+  if (!raw || raw.state === "unknown") return { state: "unknown", reason: "error", detail: "Could not read the raw tab" } as AutoResult;
+  if (raw.state !== "ok") return { state: "no", detail: "Waiting for the pay period to be added to the raw tab" };
+  return tabTitles.some(t => t.trim().toLowerCase() === "import")
+    ? { state: "no", detail: "The temporary 'import' tab is still in the sheet" }
+    : { state: "ok", detail: "The pay period is in raw and the 'import' tab is gone" };
+}
+
 const DATE_RX = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/;
 /** Latest date (ms, UTC midnight) found in a column of strings; M/D/YYYY or YYYY-MM-DD. */
 export function latestDateIn(col: string[][]): number | null {
@@ -1066,7 +1131,7 @@ export async function runAutoChecks(token: string, cycles: Cycle[], confirmed: S
   const anyNeeds = (rids: ReportId[], step: string) => rids.some(r => needs(r, step));
   const none = Promise.resolve(null);
 
-  const [ftaTabs, amzTabs, usuFiles, allTimeWeek, allTimeMonth, toastCol, adGrid, hubStats, wsTitles, payoutGrid, bankGrid, shamrockRaw] = await Promise.all([
+  const [ftaTabs, amzTabs, usuFiles, allTimeWeek, allTimeMonth, toastCol, adGrid, hubStats, wsTitles, payoutGrid, bankGrid, shamrockRaw, tpRaw, tpTabs] = await Promise.all([
     needs("fta", "run") ? settle(sheetTitles(token, SRC.ftaSheet)) : none,
     anyNeeds(["cprow", "cprom"], "run") || needs("cprow", "sheet") ? settle(sheetTitles(token, SRC.amazonSales)) : none,
     needs("fta", "invoice") ? settle(gfetch(token, `${D}?q=${q(`'${SRC.usuFolder}' in parents and trashed=false`)}&orderBy=createdTime%20desc&pageSize=15&fields=files(id,name,createdTime)&supportsAllDrives=true&includeItemsFromAllDrives=true`)) : none,
@@ -1079,6 +1144,8 @@ export async function runAutoChecks(token: string, cycles: Cycle[], confirmed: S
     needs("cprom", "payout") || needs("cprom", "dashboard") ? settle(readRange(token, SRC.brandPayout, "'Payout Summary'!A1:C800")) : none,
     needs("close", "bank") ? settle(readRange(token, SRC.bankStatements, "'Bank Statements Data'!A1:K1000")) : none,
     needs("shamrock", "raw") ? settle(readRange(token, SRC.shamrockRecon, "Raw!A2:B5000")) : none,
+    needs("toastpay", "raw") || needs("toastpay", "cleanup") ? settle(readRange(token, SRC.toastPayroll, "raw!B2:B1500")) : none,
+    needs("toastpay", "cleanup") ? settle(sheetTitles(token, SRC.toastPayroll)) : none,
   ]);
 
   for (const { cycle: c, steps } of pending) {
@@ -1168,6 +1235,19 @@ export async function runAutoChecks(token: string, cycles: Cycle[], confirmed: S
     if (c.reportId === "close" && c.month && want.has("bank")) {
       if (isErr(bankGrid)) { m.bank = unknown(bankGrid.__err); errors.push("Bank Statements sheet: " + bankGrid.__err.message); }
       else if (bankGrid) m.bank = bankStatementsFromGrid(bankGrid as any[][], c.month);
+    }
+    if (c.reportId === "toastpay" && (want.has("raw") || want.has("cleanup"))) {
+      if (isErr(tpRaw)) {
+        for (const k of ["raw", "cleanup"]) if (want.has(k)) m[k] = unknown(tpRaw.__err);
+        errors.push("Toast Payroll Audit: " + tpRaw.__err.message);
+      } else if (tpRaw) {
+        const rawRes = toastPayrollRawFromCol(tpRaw as string[][], c.rangeText || "");
+        if (want.has("raw")) m.raw = rawRes;
+        if (want.has("cleanup")) {
+          if (isErr(tpTabs)) { m.cleanup = unknown(tpTabs.__err); errors.push("Toast Payroll Audit: " + tpTabs.__err.message); }
+          else if (tpTabs) m.cleanup = toastPayrollCleanup(rawRes, (tpTabs as any[]).map(t => String(t.title || "")));
+        }
+      }
     }
     if (c.reportId === "shamrock" && c.month && want.has("raw")) {
       if (isErr(shamrockRaw)) { m.raw = unknown(shamrockRaw.__err); errors.push("Shamrock Recon: " + shamrockRaw.__err.message); }
@@ -1380,10 +1460,18 @@ export function plannedCalendarEvents(now: number, horizonDays = 45, backDays = 
       }
       const steps = rep.steps.map(s => `• ${s.label}`).join("\n");
       add({
-        title: `📊 ${rep.name} — ${rep.id === "toast" ? "run today (data ready)" : rep.id === "shamrock" ? "export from Shamrock (VPN) and append to Raw" : "run script (5–7 PM PHT)"}`,
-        date: isoDate(w), time: rep.id === "toast" || rep.id === "shamrock" ? "09:00" : "17:00",
+        title: `📊 ${rep.name} — ${rep.id === "toast" ? "run today (data ready)" : rep.id === "shamrock" ? "export from Shamrock (VPN) and append to Raw" : rep.id === "toastpay" ? "pay period opens: download from Toast, add to raw" : "run script (5–7 PM PHT)"}`,
+        date: isoDate(w), time: rep.id === "toast" || rep.id === "shamrock" || rep.id === "toastpay" ? "09:00" : "17:00",
         description: `${rep.script} · period: ${c.label}\n${steps}\n(Tracked on Report Tracker; times are Philippine Time.)`,
       });
+      if (rep.id === "toastpay") {
+        const dl = toPht(c.deadline);
+        add({
+          title: `⏰ ${rep.name} — due today (raw tab updated, import tab deleted, inform Micah)`,
+          date: isoDate(dl), time: "17:00",
+          description: `The new pay period must be in the raw tab of the Toast Payroll Audit sheet, verified, the temporary import tab deleted, then inform Micah on Slack. ${c.label}.`,
+        });
+      }
       if (rep.id === "shamrock") {
         const dl = toPht(c.deadline);
         add({

@@ -713,7 +713,7 @@ export const ReportTrackerPage: React.FC = () => {
             </div>
         );
         const by = Object.fromEntries(blocks.map(x => [x.rep.id, x])) as Record<string, (typeof blocks)[number] | undefined>;
-        const open = ["fta", "cprow", "cprom", "toast", "shamrock", "close"].filter(id => (by[id]?.list.length ?? 0) > 0);
+        const open = ["fta", "cprow", "cprom", "toast", "shamrock", "toastpay", "close"].filter(id => (by[id]?.list.length ?? 0) > 0);
         return (
           <>
             {open.length === 0 && (
@@ -763,7 +763,7 @@ export const ReportTrackerPage: React.FC = () => {
               </div>
               {REPORTS.map(rep => {
                 const rows = history.filter(h => h.reportId === rep.id);
-                const weekly = rep.id === "fta" || rep.id === "cprow";
+                const weekly = rep.id === "fta" || rep.id === "cprow" || rep.id === "toastpay";
                 const groups: { key: string; label: string; rows: typeof rows }[] = [];
                 if (weekly) {
                   for (const r of rows) {
