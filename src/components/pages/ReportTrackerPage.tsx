@@ -714,7 +714,7 @@ export const ReportTrackerPage: React.FC = () => {
             </div>
         );
         const by = Object.fromEntries(blocks.map(x => [x.rep.id, x])) as Record<string, (typeof blocks)[number] | undefined>;
-        const open = ["fta", "cprow", "cprom", "toast", "close"].filter(id => (by[id]?.list.length ?? 0) > 0);
+        const open = ["fta", "cprow", "cprom", "toast", "shamrock", "close"].filter(id => (by[id]?.list.length ?? 0) > 0);
         return (
           <>
             {open.length === 0 && (

@@ -296,8 +296,35 @@ describe("Amazon monthly tab matching (hand-typed tab names)", () => {
 
 describe("Tebra Claims Report is no longer tracked", () => {
   it("is not in the report list, and the Month-End Close card has no MSDx row", () => {
-    expect(REPORTS.map(r => r.id)).toEqual(["fta", "cprow", "cprom", "toast", "close"]);
+    expect(REPORTS.map(r => r.id)).toEqual(["fta", "cprow", "cprom", "toast", "shamrock", "close"]);
     expect(reportById("close").steps.some(s => s.key === "msdx")).toBe(false);
+  });
+});
+
+describe("Shamrock Recon (manual, monthly on the 2nd)", () => {
+  const rep = reportById("shamrock");
+  const NOV3 = fromPht(2026, 11, 3, 10); // Tue Nov 3 2026
+  it("cycle: run on Nov 2 covers October; steps are the SOP's two manual steps", () => {
+    const c = cycleView("shamrock", fromPht(2026, 11, 2, 10)).active;
+    expect(c.periodKey).toBe("shamrock:2026-10");
+    expect(c.label).toBe("October 2026");
+    expect(c.windowStart).toBe(fromPht(2026, 11, 2, 0));
+    expect(c.deadline).toBe(fromPht(2026, 11, 2, 23, 59));
+    expect(rep.steps.map(s => s.key)).toEqual(["export", "raw"]);
+    expect(rep.steps.every(s => s.kind === "manual")).toBe(true);
+  });
+  it("status: due on the 2nd, overdue after the day if a step is open, done when both are ticked", () => {
+    const c = cycleView("shamrock", fromPht(2026, 11, 2, 10)).active;
+    const none = stepStates(rep, c, undefined, {});
+    expect(cycleStatus(rep, c, none, fromPht(2026, 11, 2, 10))).toBe("due");
+    expect(cycleStatus(rep, c, none, NOV3)).toBe("overdue");
+    const all = stepStates(rep, c, undefined, { [`${c.periodKey}|export`]: true, [`${c.periodKey}|raw`]: true });
+    expect(cycleStatus(rep, c, all, NOV3)).toBe("done");
+  });
+  it("a weekend 2nd moves the run to Monday (Aug 2, 2026 is a Sunday)", () => {
+    const c = cycleView("shamrock", fromPht(2026, 8, 3, 10)).active; // Mon Aug 3: the cycle for July
+    const sh = weekendShift(c);
+    expect(sh).not.toBeNull();
   });
 });
 

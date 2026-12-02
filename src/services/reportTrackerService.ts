@@ -36,6 +36,7 @@ export const TRACKER_SHEET_URL = `https://docs.google.com/spreadsheets/d/${TRACK
 export const SRC = {
   ftaSheet:       "1FvscPcijHOZHDj6G_VGCeYa9WI_HPMnwlmTkLSxGOo4", // Feeding the Athletes - Orders
   toastRecon:     "1cTKsnNSm6VzNnXYlQUyXbHSEt7Odx0VtAAk1Dcpy_aM", // Toast Recon
+  shamrockRecon:  "12-Ch7g4C9HvbwotcB3ebvX64fhUTzlx-I_sfLdbIN_M", // Shamrock Recon (Raw tab = Shamrock invoice + credit exports)
   amazonSales:    "1UK1n3sTGYpg5j7TdidpMH5HxYOtwKks5gckMWMui_XQ", // CPRO Amazon Sales report
   salesAllTime:   "1Vd_QvQHxuaibBW8BZt5EMZzHKDcztqXLqBNTH5DpROY", // CPRO SALES ALL TIME
   adSpend:        "1RoYMLak4KUTglvUuKNDgQ4MoAuPB4q1Cnyy33zfHcWU", // CPRO Ad Spend
@@ -98,7 +99,7 @@ export function relative(ms: number, now: number): string {
 
 // ─── Report definitions ──────────────────────────────────────────────────────
 
-export type ReportId = "fta" | "cprow" | "cprom" | "toast" | "close";
+export type ReportId = "fta" | "cprow" | "cprom" | "toast" | "shamrock" | "close";
 export type StepKind = "auto" | "manual";
 export interface StepDef {
   key: string; label: string; kind: StepKind; hint?: string;
@@ -188,6 +189,20 @@ export const REPORTS: ReportDef[] = [
       { key: "micah", label: "Micah informed (Slack)", kind: "manual" },
     ],
     links: [{ label: "Toast Recon Sheet", url: sheetUrl(SRC.toastRecon) }],
+  },
+  {
+    id: "shamrock", name: "Shamrock Recon", cadence: "2nd of the month · for the previous month (cut-off 1st–30th) · use the VPN", script: "Manual (Shamrock billing portal export)", accent: RUBYS_HEX,
+    entity: { label: "Ruby's", hex: RUBYS_HEX, textHex: RUBYS_TEXT_HEX },
+    overdueRule: "strict",
+    steps: [
+      { key: "export", label: "Invoice + Credit transactions exported from Shamrock billing (VPN on, previous month 1st–30th, only the Invoice and Credit boxes ticked, Export List)", kind: "manual",
+        hint: "Login is in LastPass (finances@). Transaction history > View All Transactions > set the dates > tick ONLY Invoice and Credit > Search Date > Export List." },
+      { key: "raw",    label: "Exported data from both files appended to the Raw tab of the Shamrock Recon sheet", kind: "manual" },
+    ],
+    links: [
+      { label: "Shamrock Recon Sheet", url: sheetUrl(SRC.shamrockRecon) },
+      { label: "Shamrock Portal (VPN)", url: "https://m.myshamrock.com/" },
+    ],
   },
   {
     id: "close", name: "Month-End Close", cadence: "Opens the 1st of the NEXT month · due the 7th (PHT) · e.g. the September close opens Oct 1, due Oct 7", script: "Mostly mirrors the other cards", accent: "#3b82f6",
@@ -283,6 +298,17 @@ function toastCycle(y: number, m: number): Cycle { // run on the 4th/5th of (y,m
   };
 }
 
+/** Shamrock Recon: run on the 2nd of (y,m) for the previous month (Shamrock cut-off is the 1st to the 30th); due the same day. */
+function shamrockCycle(y: number, m: number): Cycle {
+  const dm = dataMonthOf(y, m);
+  const ny = m === 12 ? y + 1 : y, nm = m === 12 ? 1 : m + 1;
+  return {
+    reportId: "shamrock", periodKey: `shamrock:${dm.y}-${pad(dm.m)}`, label: `${MONTHS[dm.m - 1]} ${dm.y}`,
+    windowStart: fromPht(y, m, 2, 0), windowEnd: fromPht(y, m, 2, 23, 59), deadline: fromPht(y, m, 2, 23, 59),
+    nextStart: fromPht(ny, nm, 2, 0), month: dm,
+  };
+}
+
 /** Month-End Close: opens the 1st (PHT) of month (y,m) for the PREVIOUS month; due the 7th. */
 function closeCycle(y: number, m: number): Cycle {
   const dm = dataMonthOf(y, m);
@@ -340,7 +366,7 @@ export function cyclesAround(reportId: ReportId, now: number): Cycle[] {
       const mm = t.m + i;
       const y = t.y + Math.floor((mm - 1) / 12);
       const m = ((mm - 1) % 12 + 12) % 12 + 1;
-      out.push(reportId === "cprom" ? cproMonthly(y, m) : reportId === "close" ? closeCycle(y, m) : toastCycle(y, m));
+      out.push(reportId === "cprom" ? cproMonthly(y, m) : reportId === "close" ? closeCycle(y, m) : reportId === "shamrock" ? shamrockCycle(y, m) : toastCycle(y, m));
     }
   }
   const uniq = new Map(out.map(c => [c.periodKey, c]));
@@ -498,7 +524,7 @@ function nextWeekday(ms: number): number {
  * ("upcoming"/"overdue") and a note on the card follow the shift. Returns null when nothing shifts.
  */
 export function weekendShift(cycle: Cycle): { windowStart: number; windowEnd: number; deadline: number; note: string } | null {
-  if (cycle.reportId !== "cprom" && cycle.reportId !== "toast" && cycle.reportId !== "close") return null;
+  if (cycle.reportId !== "cprom" && cycle.reportId !== "toast" && cycle.reportId !== "shamrock" && cycle.reportId !== "close") return null;
   const windowStart = nextWeekday(cycle.windowStart), windowEnd = Math.max(nextWeekday(cycle.windowEnd), windowStart);
   const deadline = Math.max(nextWeekday(cycle.deadline), windowStart);
   if (windowStart === cycle.windowStart && deadline === cycle.deadline) return null;
@@ -1323,8 +1349,8 @@ export function plannedCalendarEvents(now: number, horizonDays = 45, backDays = 
       }
       const steps = rep.steps.map(s => `• ${s.label}`).join("\n");
       add({
-        title: `📊 ${rep.name} — ${rep.id === "toast" ? "run today (data ready)" : "run script (5–7 PM PHT)"}`,
-        date: isoDate(w), time: rep.id === "toast" ? "09:00" : "17:00",
+        title: `📊 ${rep.name} — ${rep.id === "toast" ? "run today (data ready)" : rep.id === "shamrock" ? "export from Shamrock (VPN) and append to Raw" : "run script (5–7 PM PHT)"}`,
+        date: isoDate(w), time: rep.id === "toast" || rep.id === "shamrock" ? "09:00" : "17:00",
         description: `${rep.script} · period: ${c.label}\n${steps}\n(Tracked on Report Tracker; times are Philippine Time.)`,
       });
       if (rep.id === "cprom") {
