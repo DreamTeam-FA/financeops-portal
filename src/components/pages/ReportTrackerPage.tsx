@@ -30,10 +30,9 @@ const writeAutoCache = (c: AutoCache) => { try { sessionStorage.setItem(AUTO_CAC
 // ─── Status badge (same palette as Bank Statements "Done" / "Pending") ───────
 /** Month-End Close: which entity section a step belongs to (steps are listed under small headings). */
 const closeGroup = (key: string): { name: string; hex: string } =>
-  /^(toast_|fta_)/.test(key) ? { name: "Ruby's", hex: RUBYS_HEX }
+  /^(toast_|shamrock_|fta_)/.test(key) ? { name: "Ruby's", hex: RUBYS_HEX }
   : /^cpro/.test(key) ? { name: "CPRO", hex: CPRO_HEX }
   : key === "bank" ? { name: "General", hex: "#94a3b8" }
-  : key === "msdx" ? { name: "MSDx", hex: MSDX_HEX }
   : { name: "Close", hex: "#3b82f6" };
 
 /** Steps of a card in display order; the Month-End Close card is split into its entity sections. */

@@ -191,13 +191,13 @@ export const REPORTS: ReportDef[] = [
     links: [{ label: "Toast Recon Sheet", url: sheetUrl(SRC.toastRecon) }],
   },
   {
-    id: "shamrock", name: "Shamrock Recon", cadence: "2nd of the month · for the previous month (cut-off 1st–30th) · use the VPN", script: "Manual (Shamrock billing portal export)", accent: RUBYS_HEX,
+    id: "shamrock", name: "Shamrock Recon", cadence: "Opens the 2nd of the month · due the 4th · for the previous month (cut-off 1st–30th) · use the VPN", script: "Manual (Shamrock billing portal export)", accent: RUBYS_HEX,
     entity: { label: "Ruby's", hex: RUBYS_HEX, textHex: RUBYS_TEXT_HEX },
     overdueRule: "strict",
     steps: [
       { key: "export", label: "Invoice + Credit transactions exported from Shamrock billing (VPN on, previous month 1st–30th, only the Invoice and Credit boxes ticked, Export List)", kind: "manual",
-        hint: "Login is in LastPass (finances@). Transaction history > View All Transactions > set the dates > tick ONLY Invoice and Credit > Search Date > Export List." },
-      { key: "raw",    label: "Exported data from both files appended to the Raw tab of the Shamrock Recon sheet", kind: "manual" },
+        hint: "Login is in LastPass (finances@). Transaction history > View All Transactions > set the dates > tick ONLY Invoice and Credit > Search Date > Export List. Counts as done by itself once the data is in the Raw tab." },
+      { key: "raw",    label: "Exported data from both files appended to the Raw tab of the Shamrock Recon sheet", kind: "manual", autoAlso: true },
     ],
     links: [
       { label: "Shamrock Recon Sheet", url: sheetUrl(SRC.shamrockRecon) },
@@ -208,10 +208,11 @@ export const REPORTS: ReportDef[] = [
     id: "close", name: "Month-End Close", cadence: "Opens the 1st of the NEXT month · due the 7th (PHT) · e.g. the September close opens Oct 1, due Oct 7", script: "Mostly mirrors the other cards", accent: "#3b82f6",
     entity: { label: "All", hex: "#3b82f633", textHex: "#60a5fa" },
     overdueRule: "all",
-    parallel: ["toast_run", "toast_micah", "fta_weeks", "cprom_run", "cprom_alltime", "cprom_adspend", "cprom_webstorage", "cprom_payout", "cprom_dashboard", "cprom_micah", "cprow_weeks", "bank"],
+    parallel: ["toast_run", "toast_micah", "shamrock_raw", "fta_weeks", "cprom_run", "cprom_alltime", "cprom_adspend", "cprom_webstorage", "cprom_payout", "cprom_dashboard", "cprom_micah", "cprow_weeks", "bank"],
     steps: [
       { key: "toast_run",        label: "Ruby's · Toast Recon script run", kind: "auto", from: { report: "toast", step: "run" } },
       { key: "toast_micah",      label: "Ruby's · Micah informed (Toast Recon)", kind: "auto", from: { report: "toast", step: "micah" } },
+      { key: "shamrock_raw",     label: "Ruby's · Shamrock Recon done (export appended to the Raw tab)", kind: "auto", from: { report: "shamrock", step: "raw" } },
       { key: "fta_weeks",        label: "Ruby's · every weekly FTA report of the month done (Mondays in the month)", kind: "auto", from: { report: "fta", step: "*" } },
       { key: "cprom_run",        label: "CPRO · monthly script run", kind: "auto", from: { report: "cprom", step: "run" } },
       { key: "cprom_alltime",    label: "CPRO · Sales All Time updated", kind: "auto", from: { report: "cprom", step: "alltime" } },
@@ -227,6 +228,7 @@ export const REPORTS: ReportDef[] = [
     links: [
       { label: "Bank Statements sheet", url: sheetUrl(SRC.bankStatements) },
       { label: "Toast Recon Sheet", url: sheetUrl(SRC.toastRecon) },
+      { label: "Shamrock Recon Sheet", url: sheetUrl(SRC.shamrockRecon) },
       { label: "Amazon Sales Report", url: sheetUrl(SRC.amazonSales) },
     ],
   },
@@ -298,13 +300,13 @@ function toastCycle(y: number, m: number): Cycle { // run on the 4th/5th of (y,m
   };
 }
 
-/** Shamrock Recon: run on the 2nd of (y,m) for the previous month (Shamrock cut-off is the 1st to the 30th); due the same day. */
+/** Shamrock Recon: opens the 2nd of (y,m) for the previous month (Shamrock cut-off is the 1st to the 30th); due the 4th. */
 function shamrockCycle(y: number, m: number): Cycle {
   const dm = dataMonthOf(y, m);
   const ny = m === 12 ? y + 1 : y, nm = m === 12 ? 1 : m + 1;
   return {
     reportId: "shamrock", periodKey: `shamrock:${dm.y}-${pad(dm.m)}`, label: `${MONTHS[dm.m - 1]} ${dm.y}`,
-    windowStart: fromPht(y, m, 2, 0), windowEnd: fromPht(y, m, 2, 23, 59), deadline: fromPht(y, m, 2, 23, 59),
+    windowStart: fromPht(y, m, 2, 0), windowEnd: fromPht(y, m, 4, 23, 59), deadline: fromPht(y, m, 4, 23, 59),
     nextStart: fromPht(ny, nm, 2, 0), month: dm,
   };
 }
@@ -333,7 +335,7 @@ export function relatedCycles(c: Cycle): Cycle[] {
   for (let d = 1; d <= dm.lastDay; d++) {
     if (toPht(fromPht(dm.y, dm.m, d, 12)).dow === 1) weeks.push(ftaCycle(addDays({ y: dm.y, m: dm.m, d }, 1)));
   }
-  return [toastCycle(t.y, t.m), cproMonthly(t.y, t.m), ...weeks];
+  return [toastCycle(t.y, t.m), shamrockCycle(t.y, t.m), cproMonthly(t.y, t.m), ...weeks];
 }
 
 /** Weekly reports (CPRO Weekly, FTA) a close card needs: how many are fully done out of how many. */
@@ -962,6 +964,28 @@ export function payoutRowsPresent(rows: string[][], c: Cycle): AutoResult {
   return { state: "no", detail: `Payout Summary has no ${missing} row dated ${want} yet` };
 }
 
+/**
+ * Shamrock Recon "Raw" tab check (columns A = Transaction Date M/D/YYYY, B = Type). The export has Invoice and Credit rows
+ * only; the step is done once the Raw tab holds Invoice/Credit rows dated inside the data month. Payment rows (added later
+ * for the settled-flag work) and other months are ignored. Reads only these two columns.
+ */
+export function shamrockRawFromGrid(rows: string[][], month: { y: number; m: number; lastDay: number }): AutoResult {
+  if (!rows || rows.length === 0) return { state: "unknown", reason: "error", detail: "The Raw tab came back empty" } as AutoResult;
+  const start = Date.UTC(month.y, month.m - 1, 1), end = Date.UTC(month.y, month.m - 1, month.lastDay);
+  let n = 0, last = 0;
+  for (const r of rows) {
+    if (!/^(invoice|credit)/i.test(String(r[1] ?? "").trim())) continue;
+    const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(String(r[0] ?? "").trim());
+    if (!m) continue;
+    const t = Date.UTC(+m[3], +m[1] - 1, +m[2]);
+    if (t >= start && t <= end) { n++; if (t > last) last = t; }
+  }
+  const name = MONTHS[month.m - 1];
+  if (n === 0) return { state: "no", detail: `No Invoice/Credit rows dated ${name} ${month.y} in the Raw tab yet` };
+  const d = new Date(last);
+  return { state: "ok", detail: `${n} Invoice/Credit rows dated ${name} ${month.y} in the Raw tab (latest ${pad(d.getUTCMonth() + 1)}/${pad(d.getUTCDate())})` };
+}
+
 const DATE_RX = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/;
 /** Latest date (ms, UTC midnight) found in a column of strings; M/D/YYYY or YYYY-MM-DD. */
 export function latestDateIn(col: string[][]): number | null {
@@ -1040,7 +1064,7 @@ export async function runAutoChecks(token: string, cycles: Cycle[], confirmed: S
   const anyNeeds = (rids: ReportId[], step: string) => rids.some(r => needs(r, step));
   const none = Promise.resolve(null);
 
-  const [ftaTabs, amzTabs, usuFiles, allTimeWeek, allTimeMonth, toastCol, adGrid, hubStats, wsTitles, payoutGrid, bankGrid] = await Promise.all([
+  const [ftaTabs, amzTabs, usuFiles, allTimeWeek, allTimeMonth, toastCol, adGrid, hubStats, wsTitles, payoutGrid, bankGrid, shamrockRaw] = await Promise.all([
     needs("fta", "run") ? settle(sheetTitles(token, SRC.ftaSheet)) : none,
     anyNeeds(["cprow", "cprom"], "run") || needs("cprow", "sheet") ? settle(sheetTitles(token, SRC.amazonSales)) : none,
     needs("fta", "invoice") ? settle(gfetch(token, `${D}?q=${q(`'${SRC.usuFolder}' in parents and trashed=false`)}&orderBy=createdTime%20desc&pageSize=15&fields=files(id,name,createdTime)&supportsAllDrives=true&includeItemsFromAllDrives=true`)) : none,
@@ -1052,6 +1076,7 @@ export async function runAutoChecks(token: string, cycles: Cycle[], confirmed: S
     needs("cprom", "webstorage") || needs("cprom", "dashboard") ? settle(sheetTitles(token, SRC.webStorage)) : none,
     needs("cprom", "payout") || needs("cprom", "dashboard") ? settle(readRange(token, SRC.brandPayout, "'Payout Summary'!A1:C800")) : none,
     needs("close", "bank") ? settle(readRange(token, SRC.bankStatements, "'Bank Statements Data'!A1:K1000")) : none,
+    needs("shamrock", "raw") ? settle(readRange(token, SRC.shamrockRecon, "Raw!A2:B5000")) : none,
   ]);
 
   for (const { cycle: c, steps } of pending) {
@@ -1141,6 +1166,10 @@ export async function runAutoChecks(token: string, cycles: Cycle[], confirmed: S
     if (c.reportId === "close" && c.month && want.has("bank")) {
       if (isErr(bankGrid)) { m.bank = unknown(bankGrid.__err); errors.push("Bank Statements sheet: " + bankGrid.__err.message); }
       else if (bankGrid) m.bank = bankStatementsFromGrid(bankGrid as any[][], c.month);
+    }
+    if (c.reportId === "shamrock" && c.month && want.has("raw")) {
+      if (isErr(shamrockRaw)) { m.raw = unknown(shamrockRaw.__err); errors.push("Shamrock Recon: " + shamrockRaw.__err.message); }
+      else if (shamrockRaw) m.raw = shamrockRawFromGrid(shamrockRaw as string[][], c.month);
     }
     if (c.reportId === "toast" && c.month && want.has("run")) {
       if (isErr(toastCol)) { m.run = unknown(toastCol.__err); errors.push("Toast Recon: " + toastCol.__err.message); }
@@ -1353,6 +1382,14 @@ export function plannedCalendarEvents(now: number, horizonDays = 45, backDays = 
         date: isoDate(w), time: rep.id === "toast" || rep.id === "shamrock" ? "09:00" : "17:00",
         description: `${rep.script} · period: ${c.label}\n${steps}\n(Tracked on Report Tracker; times are Philippine Time.)`,
       });
+      if (rep.id === "shamrock") {
+        const dl = toPht(c.deadline);
+        add({
+          title: `⏰ ${rep.name} — due today (export appended to the Raw tab)`,
+          date: isoDate(dl), time: "17:00",
+          description: `Shamrock export (Invoice + Credit, previous month) must be in the Raw tab of the Shamrock Recon sheet. Period: ${c.label}.`,
+        });
+      }
       if (rep.id === "cprom") {
         const dl = toPht(c.deadline);
         add({

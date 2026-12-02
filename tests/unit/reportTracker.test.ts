@@ -5,7 +5,7 @@
 import { describe, it, expect } from "vitest";
 import {
   adSpendFromGrid, cycleStatus, cycleView, fmtPht, fromPht, historyRows, isoDate, latestDateIn, plannedCalendarEvents,
-  REPORTS, reportById, stepStates, stepStatesEx, explicitUnticks, allTimeFromGrid, uploadFromChangeLog, tebraDataChecks, reminderItems, reminderTasks, draftNotes, weeklyTabTotal, sheetCheckWeekly, hubWeekPresent, webStorageTabTitles, payoutRowsPresent, toPht, cyclesAround, weekendShift, amazonTabMatches,
+  REPORTS, reportById, shamrockRawFromGrid, relatedCycles, stepStates, stepStatesEx, explicitUnticks, allTimeFromGrid, uploadFromChangeLog, tebraDataChecks, reminderItems, reminderTasks, draftNotes, weeklyTabTotal, sheetCheckWeekly, hubWeekPresent, webStorageTabTitles, payoutRowsPresent, toPht, cyclesAround, weekendShift, amazonTabMatches,
 } from "../../src/services/reportTrackerService";
 
 // Thu Oct 1, 2026 3:10 PM PHT  (= 07:10 UTC)
@@ -303,23 +303,44 @@ describe("Tebra Claims Report is no longer tracked", () => {
 
 describe("Shamrock Recon (manual, monthly on the 2nd)", () => {
   const rep = reportById("shamrock");
-  const NOV3 = fromPht(2026, 11, 3, 10); // Tue Nov 3 2026
-  it("cycle: run on Nov 2 covers October; steps are the SOP's two manual steps", () => {
+  const NOV5 = fromPht(2026, 11, 5, 10); // Thu Nov 5 2026, after the 4th
+  it("cycle: opens Nov 2 for October, due the 4th; both steps can be ticked by hand, the Raw step also by the check", () => {
     const c = cycleView("shamrock", fromPht(2026, 11, 2, 10)).active;
     expect(c.periodKey).toBe("shamrock:2026-10");
     expect(c.label).toBe("October 2026");
     expect(c.windowStart).toBe(fromPht(2026, 11, 2, 0));
-    expect(c.deadline).toBe(fromPht(2026, 11, 2, 23, 59));
+    expect(c.deadline).toBe(fromPht(2026, 11, 4, 23, 59));
     expect(rep.steps.map(s => s.key)).toEqual(["export", "raw"]);
     expect(rep.steps.every(s => s.kind === "manual")).toBe(true);
+    expect(rep.steps.find(s => s.key === "raw")?.autoAlso).toBe(true);
   });
-  it("status: due on the 2nd, overdue after the day if a step is open, done when both are ticked", () => {
+  it("status: due until the 4th, overdue after it if a step is open, done when both are ticked", () => {
     const c = cycleView("shamrock", fromPht(2026, 11, 2, 10)).active;
     const none = stepStates(rep, c, undefined, {});
     expect(cycleStatus(rep, c, none, fromPht(2026, 11, 2, 10))).toBe("due");
-    expect(cycleStatus(rep, c, none, NOV3)).toBe("overdue");
+    expect(cycleStatus(rep, c, none, fromPht(2026, 11, 4, 12))).toBe("due");
+    expect(cycleStatus(rep, c, none, NOV5)).toBe("overdue");
     const all = stepStates(rep, c, undefined, { [`${c.periodKey}|export`]: true, [`${c.periodKey}|raw`]: true });
-    expect(cycleStatus(rep, c, all, NOV3)).toBe("done");
+    expect(cycleStatus(rep, c, all, NOV5)).toBe("done");
+  });
+  it("Raw tab check: Invoice/Credit rows dated in the data month tick the Raw step and (implied) the export step; a person's untick wins", () => {
+    const month = { y: 2026, m: 10, lastDay: 31 };
+    const ok = shamrockRawFromGrid([["10/01/2026", "Invoice"], ["10/30/2026", "Credit"], ["11/16/2026", "Invoice"], ["11/27/2026", "Payment - CC"]], month);
+    expect(ok.state).toBe("ok");
+    expect(ok.detail).toMatch(/2 Invoice\/Credit rows dated October 2026.*latest 10\/30/);
+    expect(shamrockRawFromGrid([["11/16/2026", "Invoice"], ["10/05/2026", "Payment - CC"]], month).state).toBe("no"); // payments don't count, other months don't count
+    expect(shamrockRawFromGrid([], month).state).toBe("unknown");
+    const c = cycleView("shamrock", fromPht(2026, 11, 2, 10)).active;
+    const st = stepStates(rep, c, { raw: ok }, {});
+    expect(st.raw).toBe("done");
+    expect(st.export).toBe("done"); // implied by the later step
+    const k = `${c.periodKey}|raw`;
+    expect(stepStates(rep, c, { raw: ok }, { [k]: false }, new Set([k])).raw).toBe("open");
+  });
+  it("Month-End Close has a Ruby's row that follows this card", () => {
+    const close = cycleView("close", fromPht(2026, 11, 3, 10)).active; // October close
+    expect(relatedCycles(close).some(x => x.periodKey === "shamrock:2026-10")).toBe(true);
+    expect(reportById("close").steps.find(s => s.key === "shamrock_raw")?.from).toEqual({ report: "shamrock", step: "raw" });
   });
   it("a weekend 2nd moves the run to Monday (Aug 2, 2026 is a Sunday)", () => {
     const c = cycleView("shamrock", fromPht(2026, 8, 3, 10)).active; // Mon Aug 3: the cycle for July
