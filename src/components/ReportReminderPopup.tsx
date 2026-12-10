@@ -8,7 +8,7 @@ import { AlertCircle, ClipboardList, X } from "lucide-react";
 import { useFinance } from "../context/FinanceContext";
 import { getAccessToken } from "../services/googleAuth";
 import {
-  REPORTS, cycleView, dueTodayReports, fmtPht, fromPht, latchedAutoKeys, readTrackerData, relatedCycles, relative, reminderItems, reminderTasks, runAutoChecks, shouldCarryOver, toPht,
+  REPORTS, cycleView, dueTodayReports, fmtPht, isoDate, weekRangePht, fromPht, latchedAutoKeys, readTrackerData, relatedCycles, relative, reminderItems, reminderTasks, runAutoChecks, shouldCarryOver, toPht,
   trackedPeriods, type AutoByPeriod, type Cycle, type DueTodayItem, type ReminderItem, type TaskItem,
 } from "../services/reportTrackerService";
 
@@ -28,7 +28,7 @@ function tomorrowMorning(now: number): number {
 }
 
 export const ReportReminderPopup: React.FC = () => {
-  const { userEmail, theme, currentPage, setCurrentPage } = useFinance() as any;
+  const { userEmail, theme, currentPage, setCurrentPage, localCalendarEvents, deleteCalendarEvent } = useFinance() as any;
   const isOwner = String(userEmail || "").toLowerCase() === OWNER_EMAIL;
   const isLight = theme === "light";
   const [items, setItems] = useState<ReminderItem[]>([]);
@@ -72,6 +72,17 @@ export const ReportReminderPopup: React.FC = () => {
     } catch { /* reminder is best effort: never disturb the portal */ }
     finally { busy.current = false; }
   }, [isOwner]);
+
+  // The Tebra Claims Report was removed (2026-12-10): drop its calendar events from this week onward.
+  // deleteCalendarEvent works from the state of its render, so delete ONE per pass; the next pass follows the state change.
+  const deleteEventRef = useRef(deleteCalendarEvent);
+  deleteEventRef.current = deleteCalendarEvent;
+  useEffect(() => {
+    if (!isOwner || !Array.isArray(localCalendarEvents)) return;
+    const weekStart = isoDate(toPht(weekRangePht(Date.now()).start));
+    const stale = localCalendarEvents.find((e: any) => /Tebra Claims Report/i.test(String(e?.title || "")) && String(e?.date || "") >= weekStart);
+    if (stale) deleteEventRef.current(stale.id);
+  }, [isOwner, localCalendarEvents]);
 
   useEffect(() => {
     if (!isOwner) return;
