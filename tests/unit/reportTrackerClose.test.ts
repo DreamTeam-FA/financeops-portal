@@ -184,3 +184,18 @@ describe("this week and the due-day pop-up", () => {
     expect(items.every(i => toPht(i.cycle.deadline).d <= toPht(Date.UTC(2026, 10, 16, 22, 0)).d)).toBe(true);
   });
 });
+
+describe("review task follows a later ticked step", () => {
+  const ck = (done: boolean, evidence = ""): CheckRow => ({ done, at: "", by: "x", evidence });
+  const task = [{ id: "rev-fta:2026-12-07-checked", title: "Slack check needs review", due: "", done: false, notes: "" }];
+  const slackRow = { "fta:2026-12-07|checked": ck(false, "REVIEW: invoice received") };
+  it("stays while nothing later is ticked", () => {
+    expect(reminderTasks(task, slackRow).length).toBe(1);
+  });
+  it("disappears once a later step (Mark emailed) is ticked on that run", () => {
+    expect(reminderTasks(task, { ...slackRow, "fta:2026-12-07|mark": ck(true) }).length).toBe(0);
+  });
+  it("a different run's tick does not hide it", () => {
+    expect(reminderTasks(task, { ...slackRow, "fta:2026-11-30|mark": ck(true) }).length).toBe(1);
+  });
+});

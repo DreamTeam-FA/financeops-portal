@@ -1427,11 +1427,21 @@ export function dueTodayReports(now: number, checks: Record<string, CheckRow>, a
  * Once that step is ticked in Checks (by a person or confirmed by the check), the task no longer applies,
  * so it must not keep popping up.
  */
-export function reviewTaskSettled(taskId: string, checks: Record<string, CheckRow>): boolean {
+export function reviewTaskSettled(taskId: string, checks: Record<string, CheckRow>, now: number = Date.now()): boolean {
   const m = /^rev-(.+)-([a-z_]+)$/.exec(taskId);
   if (!m) return false;
-  const row = checks[`${m[1]}|${m[2]}`];
-  return !!row && row.done;
+  const [, periodKey, step] = m;
+  const row = checks[`${periodKey}|${step}`];
+  if (row?.done) return true;
+  // A later step that is ticked proves this one (the card counts it as done too), so a review task
+  // for a Slack step stops nagging once you tick "final" on that run, even if the Slack step itself was never ticked.
+  const rep = REPORTS.find(r => periodKey.startsWith(`${r.id}:`));
+  if (!rep) return false;
+  const cycle = cyclesAround(rep.id, now).find(c => c.periodKey === periodKey);
+  if (!cycle) return false;
+  const flat: Record<string, boolean> = {};
+  for (const [k, v] of Object.entries(checks)) flat[k] = v.done;
+  return stepStates(rep, cycle, undefined, flat, explicitUnticks(checks), {})[step] === "done";
 }
 
 /** Open tasks/reminders for the pop-up: not done, soonest due first (no due date last). */
