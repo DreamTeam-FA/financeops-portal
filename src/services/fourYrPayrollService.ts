@@ -80,6 +80,25 @@ async function sheetsAppend(range: string, values: any[][], token: string) {
   return res.json();
 }
 
+/**
+ * Started (G) and Finished (I) are stored as a fraction of a day. Without a time number format the sheet shows them as
+ * decimals (0.3458 instead of 8:18 AM), because appended rows do not inherit the older rows' format. Best-effort.
+ */
+async function formatTimeCells(sheetRow: number, token: string): Promise<void> {
+  try {
+    const sheetId = await getSheetId('raw', token);
+    const fmt = { numberFormat: { type: 'TIME', pattern: 'h:mm AM/PM' } };
+    const cell = (col: number) => ({
+      repeatCell: {
+        range: { sheetId, startRowIndex: sheetRow - 1, endRowIndex: sheetRow, startColumnIndex: col, endColumnIndex: col + 1 },
+        cell: { userEnteredFormat: fmt },
+        fields: 'userEnteredFormat.numberFormat'
+      }
+    });
+    await sheetsBatchUpdate([cell(6), cell(8)], token); // G, I
+  } catch { /* formatting is best-effort; the values are already saved */ }
+}
+
 /** Gets the numeric sheetId for a named sheet tab */
 async function getSheetId(sheetName: string, token: string): Promise<number> {
   const url = `${BASE}?fields=sheets.properties`;
@@ -878,6 +897,8 @@ export async function saveTime(rowIndex: number, startStr: string, endStr: strin
     saved.push('end');
   }
 
+  if (gFrac !== null || iFrac !== null) await formatTimeCells(sheetRow, token);
+
   // Recompute col J hours from difference
   if (gFrac !== null && iFrac !== null) {
     let diff = iFrac - gFrac;
@@ -994,6 +1015,7 @@ export async function saveRecordEdit(params: {
     const iFrac = params.finished ? parseTimeStr(params.finished) : null;
     if (gFrac !== null) await sheetsRawPut(`'raw'!G${sheetRow}`, [[gFrac]], token);
     if (iFrac !== null) await sheetsRawPut(`'raw'!I${sheetRow}`, [[iFrac]], token);
+    if (gFrac !== null || iFrac !== null) await formatTimeCells(sheetRow, token);
 
     const hasTimesOnEdit = (params.started && String(params.started).trim()) ||
                            (params.finished && String(params.finished).trim());
@@ -1204,6 +1226,7 @@ export async function addRawEntry(params: {
   if (appendedRowMatch) {
     const appendedRow = parseInt(appendedRowMatch[1], 10);
     await applyFormulaColumns(appendedRow, isNoTime, token);
+    if (!isNoTime && (startFrac !== null || finishFrac !== null)) await formatTimeCells(appendedRow, token);
   }
 
   // Apply red foreground to remarks cell (col M) if remark was provided
