@@ -397,7 +397,7 @@ export const APPage: React.FC<{ filterEntityOverride?: EntityName }> = ({ filter
 
           // Sort vendors — matches GAS vendorRowsHTML logic:
           //   Paid tab:    latest paid/due date DESC (most recently paid first)
-          //   Past-due:   earliest due date DESC (least overdue first — all dates are past)
+          //   Past-due:   newest due date DESC (the date shown in the row; least overdue first)
           //   Other unpaid: earliest due date ASC (most urgent / soonest-due first)
           const isPastDue = bucketId === "past-due";
           const vendorNames = Object.keys(vendorMap).sort((a, bk) => {
@@ -406,11 +406,16 @@ export const APPage: React.FC<{ filterEntityOverride?: EntityName }> = ({ filter
               const latestB = vendorMap[bk].reduce((mx, b) => { const d = b.paidDate || b.dueDate || ""; return d > mx ? d : mx; }, "");
               return latestB.localeCompare(latestA); // DESC
             }
+            if (isPastDue) {
+              // Past Due: sort by the SAME date the row shows (the vendor's newest due date), newest on top,
+              // so the Due column reads in order (it used to sort by the earliest date but display the latest).
+              const newestA = vendorMap[a].reduce((mx, b) => { const d = b.dueDate || ""; return d > mx ? d : mx; }, "");
+              const newestB = vendorMap[bk].reduce((mx, b) => { const d = b.dueDate || ""; return d > mx ? d : mx; }, "");
+              return newestB.localeCompare(newestA); // DESC — newest due date first
+            }
             const earliestA = vendorMap[a].reduce((mn, b) => { const d = b.dueDate || ""; return (d && d < mn) ? d : mn; }, "9999-99-99");
             const earliestB = vendorMap[bk].reduce((mn, b) => { const d = b.dueDate || ""; return (d && d < mn) ? d : mn; }, "9999-99-99");
-            return isPastDue
-              ? earliestB.localeCompare(earliestA) // DESC — least overdue first
-              : earliestA.localeCompare(earliestB); // ASC  — most urgent first
+            return earliestA.localeCompare(earliestB); // ASC — most urgent first
           });
 
           return (

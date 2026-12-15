@@ -178,6 +178,10 @@ export const FAQ = [
     a: "The CC Expense page now auto-loads directly from the CC source Google Sheet (Raw Data tab) every time you open it — no manual pull needed. Whatever data was last uploaded to the sheet is what you see. When you upload a new CSV file and confirm, the portal loads it locally AND writes it to the source sheet, so the next time anyone opens the page they will see the latest data. If you are not signed in, the page falls back to any data saved in your browser's local storage.",
   },
   {
+    q: "How are the vendors sorted in the Payables cards (Past Due, This Week, Paid...)?",
+    a: "Vendors are grouped under each company, one row per vendor, and the Due column shows the vendor's newest due date. Past Due sorts by that same date, newest on top, so the least overdue vendor is first and the Due column reads in order (it used to sort by the earliest date while showing the newest, which looked unsorted). The other unpaid cards (This Week, Next Week, Rest of Month, Rest of Year) put the vendor with the soonest due bill first. The Paid tab puts the most recently paid vendor first. Inside a vendor, bills are listed newest first.",
+  },
+  {
     q: "Why do TI sub-entity bills (4G, 4YR, E1, Corner) appear in a separate 'TI Bills' bucket on the AP page?",
     a: "They no longer should. A previous version routed any negative-amount TI bill to a separate 'TI Bills' bucket regardless of its sub-entity. This has been fixed — negative-amount bills (credits, refunds) now go to their correct sub-entity bucket (4G, 4YR, E1, Corner, or TI) just like any other bill.",
   },
