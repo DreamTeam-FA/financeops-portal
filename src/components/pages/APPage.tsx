@@ -398,6 +398,7 @@ export const APPage: React.FC<{ filterEntityOverride?: EntityName }> = ({ filter
           // Sort vendors — matches GAS vendorRowsHTML logic:
           //   Paid tab:    latest paid/due date DESC (most recently paid first)
           //   Past-due:   newest due date DESC (the date shown in the row; least overdue first)
+          //   This Week / Next Week / Rest of Month: the shown due date ASC (oldest to newest)
           //   Other unpaid: earliest due date ASC (most urgent / soonest-due first)
           const isPastDue = bucketId === "past-due";
           const vendorNames = Object.keys(vendorMap).sort((a, bk) => {
@@ -406,12 +407,13 @@ export const APPage: React.FC<{ filterEntityOverride?: EntityName }> = ({ filter
               const latestB = vendorMap[bk].reduce((mx, b) => { const d = b.paidDate || b.dueDate || ""; return d > mx ? d : mx; }, "");
               return latestB.localeCompare(latestA); // DESC
             }
-            if (isPastDue) {
-              // Past Due: sort by the SAME date the row shows (the vendor's newest due date), newest on top,
-              // so the Due column reads in order (it used to sort by the earliest date but display the latest).
+            if (isPastDue || bucketId === "this-week" || bucketId === "next-week" || bucketId === "rest-of-month") {
+              // Sort by the SAME date the row shows (the vendor's newest due date) so the Due column reads in order
+              // (it used to sort by the earliest date but display the latest).
+              //   Past Due: newest on top (least overdue first). This Week / Next Week / Rest of Month: oldest to newest.
               const newestA = vendorMap[a].reduce((mx, b) => { const d = b.dueDate || ""; return d > mx ? d : mx; }, "");
               const newestB = vendorMap[bk].reduce((mx, b) => { const d = b.dueDate || ""; return d > mx ? d : mx; }, "");
-              return newestB.localeCompare(newestA); // DESC — newest due date first
+              return isPastDue ? newestB.localeCompare(newestA) : newestA.localeCompare(newestB);
             }
             const earliestA = vendorMap[a].reduce((mn, b) => { const d = b.dueDate || ""; return (d && d < mn) ? d : mn; }, "9999-99-99");
             const earliestB = vendorMap[bk].reduce((mn, b) => { const d = b.dueDate || ""; return (d && d < mn) ? d : mn; }, "9999-99-99");

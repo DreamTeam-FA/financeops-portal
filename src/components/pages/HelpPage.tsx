@@ -179,7 +179,7 @@ export const FAQ = [
   },
   {
     q: "How are the vendors sorted in the Payables cards (Past Due, This Week, Paid...)?",
-    a: "Vendors are grouped under each company, one row per vendor, and the Due column shows the vendor's newest due date. Past Due sorts by that same date, newest on top, so the least overdue vendor is first and the Due column reads in order (it used to sort by the earliest date while showing the newest, which looked unsorted). The other unpaid cards (This Week, Next Week, Rest of Month, Rest of Year) put the vendor with the soonest due bill first. The Paid tab puts the most recently paid vendor first. Inside a vendor, bills are listed newest first.",
+    a: "Vendors are grouped under each company, one row per vendor, and the Due column shows the vendor's newest due date. Past Due sorts by that same date, newest on top, so the least overdue vendor is first and the Due column reads in order (it used to sort by the earliest date while showing the newest, which looked unsorted). This Week, Next Week and Rest of Month sort by that same date, oldest to newest (soonest first). Rest of Year and On Hold put the vendor with the soonest due bill first. The Paid tab puts the most recently paid vendor first. Inside a vendor, bills are listed newest first.",
   },
   {
     q: "Why do TI sub-entity bills (4G, 4YR, E1, Corner) appear in a separate 'TI Bills' bucket on the AP page?",
