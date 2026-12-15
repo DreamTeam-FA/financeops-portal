@@ -301,8 +301,8 @@ const BillDetail: React.FC<{
             active={bill.paymentType === "Auto-Debit"} accentColor={accentColor} isLight={isLight} />
           <Chip label="Frequency" value={bill.recurringType || "Non-Recurring"}
             active={bill.recurringType === "Recurring"} accentColor={accentColor} isLight={isLight} />
-          <Chip label="Amount Type" value={bill.costType || "Fixed"}
-            active={bill.costType === "Fixed" || !bill.costType} accentColor={accentColor} isLight={isLight} />
+          <Chip label="Amount Type" value={bill.costType || "Not set"}
+            active={bill.costType === "Fixed"} accentColor={accentColor} isLight={isLight} />
         </div>
       </div>
 

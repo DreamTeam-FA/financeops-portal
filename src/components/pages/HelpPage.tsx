@@ -178,6 +178,10 @@ export const FAQ = [
     a: "The CC Expense page now auto-loads directly from the CC source Google Sheet (Raw Data tab) every time you open it — no manual pull needed. Whatever data was last uploaded to the sheet is what you see. When you upload a new CSV file and confirm, the portal loads it locally AND writes it to the source sheet, so the next time anyone opens the page they will see the latest data. If you are not signed in, the page falls back to any data saved in your browser's local storage.",
   },
   {
+    q: "Why does a bill card show 'Fixed' (or the wrong Recurring / Debit type) when the sheet says Estimate?",
+    a: "The Frequency, Debit Type and Amount Type chips on a bill card come from the vendor's row on the Metadata tab, and the Metadata tab has a separate list for each company (Ruby's, TI, MSDx). The same vendor name can have different settings in each list: Payroll is Estimate for Ruby's but Fixed Amount for TI and MSDx. The portal now reads the list that matches the bill's own tab (fixed Dec 2026; before that it used one shared list, so the last company's setting won and Ruby's Payroll showed Fixed). 'Fixed Amount' in the sheet counts as Fixed. If a vendor is not in its own company's list, the chip shows 'Not set' (or falls back to the first list that has the vendor). To change a vendor's type, edit its row in that company's section of the Metadata tab.",
+  },
+  {
     q: "How are the vendors sorted in the Payables cards (Past Due, This Week, Paid...)?",
     a: "Vendors are grouped under each company, one row per vendor, and the Due column shows the vendor's newest due date. Past Due sorts by that same date, newest on top, so the least overdue vendor is first and the Due column reads in order (it used to sort by the earliest date while showing the newest, which looked unsorted). This Week, Next Week and Rest of Month sort by that same date, oldest to newest (soonest first). Rest of Year and On Hold put the vendor with the soonest due bill first. The Paid tab puts the most recently paid vendor first. Inside a vendor, bills are listed newest first.",
   },

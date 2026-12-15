@@ -1632,10 +1632,17 @@ export async function fetchFullLiveDataset(accessToken?: string) {
   const metadataRawRows = dataByTab["Metadata"] || [];
   if (metadataRawRows.length > 3) {
     const META_SECTIONS = [
-      { vendorCol: 2,  recurCol: 5,  fixedCol: 6,  debitCol: 7  }, // Ruby's
-      { vendorCol: 13, recurCol: 15, fixedCol: 16, debitCol: 17 }, // TI
-      { vendorCol: 20, recurCol: 22, fixedCol: 23, debitCol: 24 }, // MSDx
+      { id: "ruby", vendorCol: 2,  recurCol: 5,  fixedCol: 6,  debitCol: 7  }, // Ruby's
+      { id: "ti",   vendorCol: 13, recurCol: 15, fixedCol: 16, debitCol: 17 }, // TI
+      { id: "msdx", vendorCol: 20, recurCol: 22, fixedCol: 23, debitCol: 24 }, // MSDx
     ];
+    // Which Metadata section a bill belongs to: by its own tab ("Ruby's Bills" / "TI Bills" / "MSDx Bills").
+    // The same vendor name can sit in more than one section with DIFFERENT settings (e.g. "Payroll" is an
+    // Estimate for Ruby's but Fixed for TI and MSDx), so the lookup must be per section, never one shared list.
+    const sectionOfBill = (bill: any): string => {
+      const s = `${bill.sheet || ""} ${bill.entity || ""}`.toLowerCase();
+      return s.includes("ruby") ? "ruby" : s.includes("msdx") ? "msdx" : "ti";
+    };
     const normalize = (v: any) => String(v || "").trim().toLowerCase();
     const asBool = (v: string) => v === "true" || v === "yes" || v === "1" || v === "✓";
     const metaLookup: Record<string, { recurringType?: string; costType?: string; paymentType?: string }> = {};
@@ -1652,17 +1659,20 @@ export async function fetchFullLiveDataset(accessToken?: string) {
           asBool(recurRaw) || recurRaw === "recurring" ? "Recurring" :
           !asBool(recurRaw) && (recurRaw === "false" || recurRaw === "no" || recurRaw === "non-recurring") ? "Non-Recurring" : undefined;
         const costType =
-          fixedRaw === "fixed" || asBool(fixedRaw) ? "Fixed" :
+          fixedRaw === "fixed" || fixedRaw.startsWith("fixed") || asBool(fixedRaw) ? "Fixed" : // "Fixed Amount" in the sheet
           fixedRaw === "estimate" || fixedRaw === "est" || fixedRaw === "no" || fixedRaw === "false" ? "Estimate" : undefined;
         const paymentType =
           debitRaw === "auto" || debitRaw === "autodebit" || debitRaw === "auto-debit" || asBool(debitRaw) ? "Auto-Debit" :
           debitRaw === "manual" || debitRaw === "no" || debitRaw === "false" ? "Manual" : undefined;
-        metaLookup[vendor.toLowerCase()] = { recurringType, costType, paymentType };
+        metaLookup[`${sec.id}|${vendor.toLowerCase()}`] = { recurringType, costType, paymentType };
+        // fallback for a vendor that is not in the bill's own section (first section that lists it wins)
+        if (!metaLookup[`any|${vendor.toLowerCase()}`]) metaLookup[`any|${vendor.toLowerCase()}`] = { recurringType, costType, paymentType };
       });
     }
     // Apply to AP bills
     ap.forEach((bill: any) => {
-      const meta = metaLookup[(bill.vendor || "").toLowerCase()];
+      const v = (bill.vendor || "").toLowerCase();
+      const meta = metaLookup[`${sectionOfBill(bill)}|${v}`] || metaLookup[`any|${v}`];
       if (!meta) return;
       if (meta.recurringType) bill.recurringType = meta.recurringType;
       if (meta.costType) bill.costType = meta.costType;
