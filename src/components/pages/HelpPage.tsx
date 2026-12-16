@@ -494,6 +494,7 @@ export const HOWTOS = [
 
 /* ── Breakage data ─────────────────────────────────────────────────────── */
 export const BREAKAGE = [
+  { symptom: "A deleted bill came back (and a different bill vanished from the sheet)", cause: "Deleting a bill removes its sheet row, which shifts every row below it up by one. The portal kept the old row numbers of the other bills, so the next delete in the same session hit the row underneath (MedBridge delete on 2026-12-16 removed the IFPS row; MedBridge stayed). Fixed 2026-12-16.", fix: "Now the portal re-reads the tab and deletes only the row whose vendor, due date and invoice # match, and shows a red 'nothing was deleted' message if it cannot find exactly one match. Row numbers of the bills below a deleted one also move up. If a bill ever comes back, refresh and delete it again." },
   { symptom: "AP bills load empty",    cause: "Tab renamed from Ruby's / TI / MSDx Bills",  fix: "Restore exact tab name OR update AP_COL_MAPS.dataRange in googleSheetsService.ts" },
   { symptom: "AP amounts show wrong",  cause: "Column added/removed in AP tab",              fix: "Update the relevant entry in AP_COL_MAPS (0-indexed)" },
   { symptom: "Notes don't sync",       cause: "Meeting Notes tab renamed",                   fix: "Restore tab name OR update tabName default in appendNoteToSheet / writeSingleNote" },

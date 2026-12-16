@@ -1498,9 +1498,28 @@ export const clearSingleAPBill = async (
   const cleanId = extractSpreadsheetId(spreadsheetId);
   if (!cleanId) return;
 
+  // NEVER delete a row by its remembered number alone. Deleting a row shifts every row below it up by one, and the
+  // portal's remembered row numbers of the other bills do not move with it (the MedBridge delete on 2026-12-16 removed
+  // the IFPS row underneath instead, so MedBridge "came back"). Re-read the tab and only delete the row whose vendor,
+  // due date and invoice # match this bill; if no single row matches, delete nothing and say so.
+  const found = await resolveBillRowForLink(
+    entity, bill.row,
+    { vendor: bill.vendor, invoiceNo: bill.invoiceNo, dueDate: bill.dueDate, amount: bill.amount },
+    spreadsheetId, accessToken
+  );
+  if (!found.row) {
+    throw new Error(
+      found.how === "ambiguous"
+        ? `More than one row in the sheet matches "${bill.vendor}", so nothing was deleted. Delete it in the sheet or refresh and try again.`
+        : `Could not find "${bill.vendor}" in the sheet (it may already be gone or moved), so nothing was deleted. Refresh and check.`
+    );
+  }
+  const billRow = found.row;
+  const target: APBill = { ...bill, row: billRow };
+
   const dataStart = parseInt(map.dataRange.split("!")[1].replace(/^[A-Z]+/, ""));
-  const sheetRowNumber = dataStart + bill.row - 1; // 1-indexed sheet row
-  const rowIndex = sheetRowNumber - 1;              // 0-indexed for API
+  const sheetRowNumber = dataStart + billRow - 1; // 1-indexed sheet row
+  const rowIndex = sheetRowNumber - 1;             // 0-indexed for API
 
   // Fetch sheet metadata to get the numeric sheetId for the tab
   const metaRes = await fetch(
@@ -1509,7 +1528,7 @@ export const clearSingleAPBill = async (
   );
   if (!metaRes.ok) {
     // Fallback: blank the row content
-    const range = getAPBillSingleRowRange(bill, entity);
+    const range = getAPBillSingleRowRange(target, entity);
     if (range) await updateSheetValues(spreadsheetId, range, [new Array(map.totalCols).fill("")], accessToken);
     return;
   }
@@ -1517,7 +1536,7 @@ export const clearSingleAPBill = async (
   const tabTitle = map.dataRange.split("!")[0].replace(/^'|'$/g, "").replace(/''/g, "'");
   const sheetMeta = (meta.sheets || []).find((s: any) => s.properties?.title === tabTitle);
   if (!sheetMeta) {
-    const range = getAPBillSingleRowRange(bill, entity);
+    const range = getAPBillSingleRowRange(target, entity);
     if (range) await updateSheetValues(spreadsheetId, range, [new Array(map.totalCols).fill("")], accessToken);
     return;
   }

@@ -3262,7 +3262,13 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const deleteBill = (id: string) => {
     if (!requireToken()) return;
     const billToDelete = apBills.find((b) => b.id === id);
-    const nextBills = apBills.filter((b) => b.id !== id);
+    // Deleting a sheet row shifts every row below it up by one, so the remembered sheet row of the other bills on the
+    // SAME tab that sit below it must move up too (otherwise the next delete/edit in this session hits the wrong row).
+    const tabOf = (b: APBill) => String((b as any).sheet || b.entity || "").toLowerCase();
+    const delRow = billToDelete?.row;
+    const nextBills = apBills
+      .filter((b) => b.id !== id)
+      .map((b) => (delRow && billToDelete && b.row && b.row > delRow && tabOf(b) === tabOf(billToDelete) ? { ...b, row: b.row - 1 } as APBill : b));
     setApBills(nextBills);
     persistChanges({ ap: nextBills });
     const delDesc = billToDelete ? `${billToDelete.vendor} (${billToDelete.entity}) — $${billToDelete.amount.toLocaleString("en-US", { minimumFractionDigits: 2 })}${billToDelete.invoiceNo ? ` · Inv# ${billToDelete.invoiceNo}` : ""}${billToDelete.dueDate ? ` · Due ${billToDelete.dueDate}` : ""}` : id;
