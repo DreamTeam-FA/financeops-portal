@@ -992,11 +992,10 @@ const BILLS_ROOT_FOLDER_ID = "1AzwpWEMdyp1SEeNtXrie5171cSk5L7Za";
 const AP_SPREADSHEET_ID = "15uYsYttv4xSYVszpiQh0mtRy7pvoMOxHLMO5KMEmpSs";
 
 // ── Bank EOD Copy ─────────────────────────────────────────────────────────────
-// Runs daily at 10:00 UTC = 6:00pm PHT.
-// Copies current balance (col C) → yesterday (col D) for every bank account,
-// then writes all rows back to the sheet.
-// SAFETY: a snapshot of the pre-copy bank state is saved to disk first so you
-//         can inspect or restore it if the copy ever goes wrong.
+// Runs ONCE a day, from 6:00pm PHT (10:00 UTC) until 11:59pm PHT.
+// Reads the current balances FROM THE SHEET and writes only Yesterday (col D) = Balance (col C) for each account.
+// It never writes the balance or the Updated date, and never uses the server's saved copy of the banks.
+// SAFETY: a snapshot of the sheet's bank rows is saved to disk before the write.
 //
 // Sheet layout (confirmed):
 //   col A = Entity | col B = Bank/Account | col C = Balance | col D = Yesterday | col E = Updated
@@ -1035,121 +1034,118 @@ function saveBankSnapshot(todayStr: string, banks: any[]) {
   }
 }
 
+// Last run is also remembered IN THE SHEET (cell H1 of the Bank Balances tab, next to the label in G1) so that a Render
+// restart / deploy can never trigger a second copy on the same day.
+const BANK_EOD_MARKER_RANGE = "'Bank Balances'!G1:H1";
+let eodRunning = false;
+
+const eodSheetsFetch = (token: string, pathAndQuery: string, init?: RequestInit) =>
+  fetch(`https://sheets.googleapis.com/v4/spreadsheets/${BANK_EOD_SPREADSHEET_ID}${pathAndQuery}`, {
+    ...init,
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", ...((init as any)?.headers || {}) },
+  });
+
 async function runEODBankCopy(manual = false): Promise<{ ok?: boolean; skipped?: boolean; reason?: string; written?: number; failed?: number; date?: string; error?: string }> {
   // Compute today in PHT (UTC+8)
   const nowPHT = new Date(Date.now() + 8 * 60 * 60 * 1000);
   const todayStr = nowPHT.toISOString().slice(0, 10); // "YYYY-MM-DD"
 
   if (!manual && eodCopyLastRun === todayStr) {
-    console.log(`[EOD Bank Copy] Already ran today (${todayStr}), skipping.`);
     return { skipped: true, reason: "already ran today" };
   }
+  if (eodRunning) return { skipped: true, reason: "already running" };
 
   const token = getEffectiveDriveToken();
   if (!token) {
     console.warn("[EOD Bank Copy] No cached OAuth token — skipping. User must sign in first.");
+    return { skipped: true, reason: "no oauth token — user must sign in" };
+  }
+
+  eodRunning = true;
+  try {
+    // 1. Already done today? (survives restarts: the date is stored in the sheet)
+    if (!manual) {
+      const mk = await eodSheetsFetch(token, `/values/${encodeURIComponent(BANK_EOD_MARKER_RANGE)}`);
+      if (mk.ok) {
+        const v = ((await mk.json()).values || [[]])[0] || [];
+        if (String(v[1] || "").trim() === todayStr) { eodCopyLastRun = todayStr; return { skipped: true, reason: "already ran today (marker in sheet)" }; }
+      }
+    }
+
+    // 2. Read the CURRENT balances from the sheet (the sheet is the source of truth; never the server's saved copy).
+    const rd = await eodSheetsFetch(token, `/values/${encodeURIComponent("'Bank Balances'!A1:E50")}?valueRenderOption=UNFORMATTED_VALUE`);
+    if (!rd.ok) return { ok: false, error: `Could not read the Bank Balances tab (HTTP ${rd.status})` };
+    const rows: any[][] = (await rd.json()).values || [];
+
+    // SAFETY: snapshot of the sheet BEFORE any write
+    const snapshotBanks = rows.slice(1).map((r, i) => ({ row: i + 2, entity: r[0], bank: r[1], balance: r[2], yesterday: r[3], asOf: r[4] }));
+    saveBankSnapshot(todayStr, snapshotBanks);
+
+    // 3. Write ONLY the Yesterday cell (column D) of each account row: Yesterday = Balance. Nothing else is touched
+    //    (not the balance, not the Updated date).
+    const data: { range: string; values: any[][] }[] = [];
+    rows.forEach((r, i) => {
+      if (i === 0) return; // header
+      if (!r[0] && !r[1]) return; // blank row
+      if (typeof r[2] !== "number") return; // no numeric balance
+      data.push({ range: `'Bank Balances'!D${i + 1}`, values: [[r[2]]] });
+    });
+    let written = 0, failed = 0;
+    if (data.length) {
+      const wr = await eodSheetsFetch(token, `/values:batchUpdate`, { method: "POST", body: JSON.stringify({ valueInputOption: "RAW", data }) });
+      if (wr.ok) written = data.length; else { failed = data.length; console.warn("[EOD Bank Copy] Sheet write failed:", wr.status); }
+    }
+
+    // 4. Remember today's run IN THE SHEET, then in memory
+    if (failed === 0) {
+      await eodSheetsFetch(token, `/values/${encodeURIComponent(BANK_EOD_MARKER_RANGE)}?valueInputOption=RAW`, {
+        method: "PUT", body: JSON.stringify({ values: [["EOD copy last run (PHT date)", todayStr]] }),
+      }).catch(() => {});
+      eodCopyLastRun = todayStr;
+    }
+
+    const summary = `${written} account(s) copied balance→yesterday (col C→D), ${failed} failed. PHT date: ${todayStr}.`;
+    console.log(`[EOD Bank Copy] Complete — ${summary}`);
+
+    // 5. Audit log (portal log + shared Activity Log sheet tab)
     try {
       const freshData = getStoredData();
       freshData.auditLog = [{
         timestamp: new Date().toLocaleString("en-US", { timeZone: "Asia/Manila" }),
-        user: "server-cron",
-        action: "Bank EOD Copy — SKIPPED",
-        details: `No cached Google sign-in at copy time (PHT date: ${todayStr}). Sign in to the portal once before 6pm PHT so the copy has a valid token.`,
+        user: "server-cron", action: "Bank EOD Copy", details: summary,
       }, ...(freshData.auditLog || []).slice(0, 499)];
       saveStoredData(freshData);
     } catch (e) {
-      console.warn("[EOD Bank Copy] Could not log skip to audit log:", e);
+      console.warn("[EOD Bank Copy] Could not write to portal audit log:", e);
     }
-    return { skipped: true, reason: "no oauth token — user must sign in" };
+    const SHARED_LOGS_SHEET_ID = "19ColN3UOnuGbk1CkHtZswxPZf7oj7Zs2pKaqmGlN4m8";
+    const logTs = new Date().toLocaleString("en-US", { timeZone: "Asia/Manila" });
+    fetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${SHARED_LOGS_SHEET_ID}/values/${encodeURIComponent("Activity Log")}!A1:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
+      { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ values: [[logTs, "server-cron (EOD)", "Bank EOD Copy", summary]] }) }
+    ).catch(e => console.warn("[EOD Bank Copy] Activity Log sheet error:", e?.message));
+
+    return { ok: failed === 0, written, failed, date: todayStr };
+  } catch (e: any) {
+    console.error("[EOD Bank Copy] Unexpected error:", e);
+    return { ok: false, error: String(e?.message || e) };
+  } finally {
+    eodRunning = false;
   }
-
-  const data = getStoredData();
-  const banks: any[] = (data.banks || []).filter((a: any) => a.row);
-  if (banks.length === 0) {
-    console.warn("[EOD Bank Copy] No bank accounts with row numbers in stored data.");
-    return { skipped: true, reason: "no banks with row numbers" };
-  }
-
-  // SAFETY: snapshot the current state BEFORE any writes
-  saveBankSnapshot(todayStr, banks);
-
-  // Copy balance → yesterday only. asOf must NOT change here — it only moves on a manual
-  // balance edit (see updateBankBalance in FinanceContext.tsx). Auto-copy just carries the
-  // existing balance into the yesterday column; it never touched the account, so the last
-  // manual-edit timestamp stays as-is.
-  const updatedBanks = (data.banks || []).map((acc: any) => ({
-    ...acc,
-    yesterday: acc.balance,
-  }));
-
-  // Persist updated state to server JSON first
-  saveStoredData({ ...data, banks: updatedBanks });
-
-  // Write each account row to the sheet
-  let written = 0, failed = 0;
-  for (const acc of updatedBanks) {
-    if (!acc.row) continue; // no row = not in sheet, skip silently
-    try {
-      await writeSingleBankAccount(acc, BANK_EOD_RANGE, BANK_EOD_SPREADSHEET_ID, token);
-      written++;
-    } catch (e: any) {
-      console.warn(`[EOD Bank Copy] Sheet write failed for "${acc.bank}" (row ${acc.row}):`, e?.message);
-      failed++;
-    }
-  }
-
-  eodCopyLastRun = todayStr;
-
-  const summary = `${written} account(s) copied balance→yesterday (col C→D), ${failed} failed. PHT date: ${todayStr}.`;
-  console.log(`[EOD Bank Copy] Complete — ${summary}`);
-
-  // 1. Write to portal audit log (visible in ⚙️ → Portal Logs)
-  try {
-    const freshData = getStoredData();
-    const logEntry = {
-      timestamp: new Date().toLocaleString("en-US", { timeZone: "Asia/Manila" }),
-      user: "server-cron",
-      action: "Bank EOD Copy",
-      details: summary
-    };
-    freshData.auditLog = [logEntry, ...(freshData.auditLog || []).slice(0, 499)];
-    saveStoredData(freshData);
-  } catch (e) {
-    console.warn("[EOD Bank Copy] Could not write to portal audit log:", e);
-  }
-
-  // 2. Append to the shared Activity Log Google Sheet tab
-  // Tab: "Activity Log" | Columns: Timestamp, User/Email, Action, Details
-  const SHARED_LOGS_SHEET_ID = "19ColN3UOnuGbk1CkHtZswxPZf7oj7Zs2pKaqmGlN4m8";
-  const logTs = new Date().toLocaleString("en-US", { timeZone: "Asia/Manila" });
-  const logRow = [logTs, "server-cron (EOD)", "Bank EOD Copy", summary];
-  fetch(
-    `https://sheets.googleapis.com/v4/spreadsheets/${SHARED_LOGS_SHEET_ID}/values/${encodeURIComponent("Activity Log")}!A1:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
-    {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ values: [logRow] })
-    }
-  ).then(r => {
-    if (!r.ok) r.text().then(t => console.warn("[EOD Bank Copy] Activity Log sheet write failed:", t));
-    else console.log("[EOD Bank Copy] Activity Log row appended to sheet.");
-  }).catch(e => console.warn("[EOD Bank Copy] Activity Log sheet error:", e?.message));
-
-  return { ok: true, written, failed, date: todayStr };
 }
 
-// Check every 60s — fire any time at or after 10:00 UTC (6pm PHT) if not already run today.
-// (Was an exact-minute match — a restart/deploy landing on :00 would miss the trigger and
-// skip the whole day. runEODBankCopy's own eodCopyLastRun check keeps this from re-running
-// once it succeeds for the day.)
+// Check every 60s — fire between 10:00 and 15:59 UTC (6:00pm to 11:59pm PHT) if not already run today. It must NOT
+// fire after midnight PHT (that used to give a second copy per night). A restart/deploy inside the window cannot
+// cause a second copy either: the date of the last run is stored in the sheet (see BANK_EOD_MARKER_RANGE).
 function scheduleEODBankCopy() {
   setInterval(() => {
     const now = new Date();
-    if (now.getUTCHours() >= 10) {
+    if (now.getUTCHours() >= 10 && now.getUTCHours() < 16) {
       runEODBankCopy(false).catch((e: any) => console.error("[EOD Bank Copy] Unexpected error:", e));
     }
   }, 60_000);
-  console.log("[EOD Bank Copy] Scheduler started — fires daily at/after 10:00 UTC (6:00pm PHT)");
+  console.log("[EOD Bank Copy] Scheduler started — once a day, between 6:00pm and 11:59pm PHT");
 }
 // ─────────────────────────────────────────────────────────────────────────────
 

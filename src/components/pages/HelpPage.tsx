@@ -328,7 +328,8 @@ export const HOWTOS = [
       "A popup modal appears showing the current balance — enter the new balance and click 'Save Balance' (or press Enter).",
       "The change writes immediately to the Google Sheet and the portal updates in real-time.",
       "The Yesterday column shows the balance before the last update.",
-      "Every day at 6:00pm Philippine Standard Time (10:00 UTC), the SERVER automatically copies all current balances (col C) into the Yesterday column (col D) in the sheet — no browser needs to be open. A timestamped snapshot of the pre-copy state is saved server-side for 7 days as a safety fallback.",
+      "The Updated date moves only when the balance actually changes. If you save the same amount again, the old Updated date (and the old Yesterday) are kept and you see 'Balance unchanged'.",
+      "ONCE a day, between 6:00pm and 11:59pm Philippine time, the SERVER reads the current balances from the sheet and copies each balance (col C) into the Yesterday column (col D). It writes nothing else: not the balance, not the Updated date. No browser needs to be open. The date of the last copy is kept in the sheet (cells G1:H1 of the Bank Balances tab) so a server restart or deploy cannot run a second copy the same day. A snapshot of the sheet's bank rows is saved server-side for 7 days before each copy. (Before Dec 16, 2026 the copy ran several times a night, wiped the Yesterday column and could revert balances edited that day.)",
     ],
   },
   {

@@ -3303,6 +3303,13 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const updateBankBalance = (id: string, newBalance: number) => {
     if (!requireToken()) return;
+    // Same amount re-entered = no change: keep the old Updated date and the old Yesterday (the date only moves when
+    // the balance actually changes).
+    const current = bankAccounts.find((a) => a.id === id);
+    if (current && Math.abs(Number(current.balance) - Number(newBalance)) < 0.005) {
+      showToast("Balance unchanged — the Updated date was kept.", "info", 3000);
+      return;
+    }
     let updatedAcc: BankAccount | undefined;
     const asOf = todayPHT();
     const nextAccs = bankAccounts.map((a) => {
