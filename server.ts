@@ -1139,7 +1139,7 @@ async function runEODBankCopy(manual = false): Promise<{ ok?: boolean; skipped?:
 // often edited by hand after 6pm, so the copy must be finished before then, and it must NOT fire after midnight PHT
 // (that used to give a second copy per night). A restart/deploy inside the window cannot cause a second copy either:
 // the date of the last run is stored in the sheet (see BANK_EOD_MARKER_RANGE). The same marker is written by the
-// Apps Script version of this copy (gas/BankEodCopy.gs), which runs without this server or any sign-in.
+// cloud scheduled task that does the same copy at 4:00pm PHT without this server or any sign-in.
 function scheduleEODBankCopy() {
   setInterval(() => {
     const now = new Date();
