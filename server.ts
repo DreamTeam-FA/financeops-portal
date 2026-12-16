@@ -992,7 +992,7 @@ const BILLS_ROOT_FOLDER_ID = "1AzwpWEMdyp1SEeNtXrie5171cSk5L7Za";
 const AP_SPREADSHEET_ID = "15uYsYttv4xSYVszpiQh0mtRy7pvoMOxHLMO5KMEmpSs";
 
 // ── Bank EOD Copy ─────────────────────────────────────────────────────────────
-// Runs ONCE a day, from 6:00pm PHT (10:00 UTC) until 11:59pm PHT.
+// Runs ONCE a day, between 4:00pm and 5:59pm PHT (08:00-09:59 UTC).
 // Reads the current balances FROM THE SHEET and writes only Yesterday (col D) = Balance (col C) for each account.
 // It never writes the balance or the Updated date, and never uses the server's saved copy of the banks.
 // SAFETY: a snapshot of the sheet's bank rows is saved to disk before the write.
@@ -1135,17 +1135,19 @@ async function runEODBankCopy(manual = false): Promise<{ ok?: boolean; skipped?:
   }
 }
 
-// Check every 60s — fire between 10:00 and 15:59 UTC (6:00pm to 11:59pm PHT) if not already run today. It must NOT
-// fire after midnight PHT (that used to give a second copy per night). A restart/deploy inside the window cannot
-// cause a second copy either: the date of the last run is stored in the sheet (see BANK_EOD_MARKER_RANGE).
+// Check every 60s — fire between 08:00 and 09:59 UTC (4:00pm to 5:59pm PHT) if not already run today. Balances are
+// often edited by hand after 6pm, so the copy must be finished before then, and it must NOT fire after midnight PHT
+// (that used to give a second copy per night). A restart/deploy inside the window cannot cause a second copy either:
+// the date of the last run is stored in the sheet (see BANK_EOD_MARKER_RANGE). The same marker is written by the
+// Apps Script version of this copy (gas/BankEodCopy.gs), which runs without this server or any sign-in.
 function scheduleEODBankCopy() {
   setInterval(() => {
     const now = new Date();
-    if (now.getUTCHours() >= 10 && now.getUTCHours() < 16) {
+    if (now.getUTCHours() >= 8 && now.getUTCHours() < 10) { // 08:00-09:59 UTC = 4:00pm-5:59pm PHT
       runEODBankCopy(false).catch((e: any) => console.error("[EOD Bank Copy] Unexpected error:", e));
     }
   }, 60_000);
-  console.log("[EOD Bank Copy] Scheduler started — once a day, between 6:00pm and 11:59pm PHT");
+  console.log("[EOD Bank Copy] Scheduler started — once a day, between 4:00pm and 5:59pm PHT");
 }
 // ─────────────────────────────────────────────────────────────────────────────
 
