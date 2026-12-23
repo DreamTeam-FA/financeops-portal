@@ -71,7 +71,10 @@ export const parseDateVal = (val: any, year?: any, month?: any, dayStr?: any): s
       const y = d.getFullYear();
       // Preserve time if the original value had one; otherwise return date only
       const hasTime = typeof val === "string" && /:/.test(val);
-      if (y >= 2000 && y <= 2030) return hasTime ? d.toISOString() : d.toISOString().split("T")[0];
+      // Date-only text ("3-Dec-2026") is read as local midnight: use the local calendar day. Converting to UTC
+      // first moved it back one day in the Philippines, so deletes never found their row.
+      const localDay = `${y}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      if (y >= 2000 && y <= 2030) return hasTime ? d.toISOString() : localDay;
     }
   }
   if (year && month) {
@@ -1285,12 +1288,12 @@ export interface BillRowMatch {
 export const resolveBillRowForLink = async (
   entity: string,
   claimedRow: number | undefined,
-  meta: { vendor: string; invoiceNo?: string; dueDate?: string; amount?: number | null },
+  meta: { vendor: string; invoiceNo?: string; dueDate?: string; amount?: number | null; paid?: boolean },
   spreadsheetId: string,
   accessToken: string
 ): Promise<BillRowMatch> => {
   const map = getAPColMap(entity);
-  const rows = await fetchSheetValues(spreadsheetId, map.dataRange, accessToken);
+  const rows = await readWithQuotaRetry(() => fetchSheetValues(spreadsheetId, map.dataRange, accessToken));
   const norm = (s: any) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
   const wantVendor = norm(meta.vendor);
   const wantInv = norm(meta.invoiceNo);
@@ -1306,15 +1309,32 @@ export const resolveBillRowForLink = async (
   let cands: number[] = [];
   rows.forEach((r, i) => { if (matches(r)) cands.push(i + 1); });
   const amtOk = (n: number) => isNaN(wantAmt) || Math.abs(amountOf(rows[n - 1]) - wantAmt) < 0.01;
-  // The claimed row is accepted when it matches AND (the amount agrees OR it is the only row that matches at all —
-  // a partial payment lowers the amount, so amount alone must not veto a unique match).
-  if (claimedRow && cands.includes(claimedRow) && (amtOk(claimedRow) || cands.length === 1)) return { row: claimedRow, how: "claimed" };
-  if (cands.length > 1) {
-    const byAmt = cands.filter(amtOk);
-    if (byAmt.length >= 1) cands = byAmt;
+  // Narrow by amount, then by paid / unpaid. Each step only applies if it leaves something (a partial payment lowers
+  // the amount, so amount alone must not veto a unique match). This matters when the same invoice sits on more than
+  // one row (e.g. an unpaid original next to a paid copy): the claimed row must not win over a better match.
+  const isPaidRow = (n: number) => ["paid", "yes", "y", "true"].includes(String(rows[n - 1][map.status] ?? "").trim().toLowerCase());
+  const byAmt = cands.filter(amtOk);
+  if (byAmt.length) cands = byAmt;
+  if (meta.paid !== undefined) {
+    const byStatus = cands.filter(n => isPaidRow(n) === meta.paid);
+    if (byStatus.length) cands = byStatus;
   }
+  if (claimedRow && cands.includes(claimedRow)) return { row: claimedRow, how: "claimed" };
   if (cands.length === 1) return { row: cands[0], how: "found" };
+  // Rows that are identical in every cell are interchangeable
+  if (cands.length > 1 && cands.every(n => JSON.stringify(rows[n - 1]) === JSON.stringify(rows[cands[0] - 1]))) return { row: cands[0], how: "found" };
   return { row: null, how: cands.length > 1 ? "ambiguous" : "none" };
+};
+
+/** Google allows about 60 Sheets reads per minute per user. On that error wait and try again instead of failing. */
+const readWithQuotaRetry = async <T,>(fn: () => Promise<T>): Promise<T> => {
+  for (let i = 0; ; i++) {
+    try { return await fn(); }
+    catch (e: any) {
+      if (i >= 3 || !/quota exceeded|429/i.test(String(e?.message || e))) throw e;
+      await new Promise(r => setTimeout(r, 20_000));
+    }
+  }
 };
 
 // Write ONE bill to its exact sheet row — touches only that row, nothing else
@@ -1322,9 +1342,25 @@ export const writeSingleAPBill = async (
   bill: APBill,
   entity: string,
   spreadsheetId: string,
-  accessToken: string
-): Promise<void> => {
-  const range = getAPBillSingleRowRange(bill, entity);
+  accessToken: string,
+  previous?: APBill
+): Promise<number> => {
+  // NEVER write to the remembered row number on its own: rows move when the sheet changes, and writing a bill onto the
+  // wrong row destroys another bill. Find the row by what the bill looked like BEFORE this change.
+  const before = previous || bill;
+  const found = await resolveBillRowForLink(
+    entity, bill.row,
+    { vendor: before.vendor, invoiceNo: before.invoiceNo, dueDate: before.dueDate, amount: before.amount, paid: before.status === "paid" },
+    spreadsheetId, accessToken
+  );
+  if (!found.row) {
+    throw new Error(
+      found.how === "ambiguous"
+        ? `More than one row in the sheet matches "${bill.vendor}", so nothing was changed. Fix the duplicate rows in the sheet.`
+        : `Could not find "${bill.vendor}" in the sheet, so nothing was changed. Refresh and check.`
+    );
+  }
+  const range = getAPBillSingleRowRange({ ...bill, row: found.row }, entity);
   if (!range) throw new Error(`Bill "${bill.vendor}" has no sheet row — use appendAPBill for new bills`);
   const map = getAPColMap(entity);
   const fullRow = buildAPBillRow(bill, entity);
@@ -1358,6 +1394,7 @@ export const writeSingleAPBill = async (
   } else {
     await updateSheetValues(spreadsheetId, range, [fullRow], accessToken);
   }
+  return found.row;
 };
 
 // Append a NEW bill as a row right after the last row with vendor data
@@ -1504,7 +1541,7 @@ export const clearSingleAPBill = async (
   // due date and invoice # match this bill; if no single row matches, delete nothing and say so.
   const found = await resolveBillRowForLink(
     entity, bill.row,
-    { vendor: bill.vendor, invoiceNo: bill.invoiceNo, dueDate: bill.dueDate, amount: bill.amount },
+    { vendor: bill.vendor, invoiceNo: bill.invoiceNo, dueDate: bill.dueDate, amount: bill.amount, paid: bill.status === "paid" },
     spreadsheetId, accessToken
   );
   if (!found.row) {

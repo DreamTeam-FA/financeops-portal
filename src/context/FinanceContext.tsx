@@ -2894,7 +2894,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
   };
 
   // Write a single AP bill to its exact sheet row — only touches that one row.
-  const pushSingleAPBillToSheet = (bill: APBill, action: "write" | "append" | "clear") => {
+  const pushSingleAPBillToSheet = (bill: APBill, action: "write" | "append" | "clear", previous?: APBill) => {
     const token = getAccessToken();
     if (!token) {
       setNeedsAuth(true);
@@ -2915,7 +2915,8 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
           await clearSingleAPBill(bill, entity, mapping.spreadsheetIdOrUrl, token);
         } else {
           if (!bill.row) return; // no sheet row — bill was never synced, skip
-          await writeSingleAPBill(bill, entity, mapping.spreadsheetIdOrUrl, token);
+          const usedRow = await writeSingleAPBill(bill, entity, mapping.spreadsheetIdOrUrl, token, previous);
+          if (usedRow !== bill.row) setApBills(prev => prev.map(b => b.id === bill.id ? { ...b, row: usedRow } as APBill : b));
         }
         showToast("Saved to Google Sheets ✓", "success", 2500);
       } catch (err: any) {
@@ -3184,7 +3185,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setApBills(nextBills);
     persistChanges({ ap: nextBills });
     logAction("Updated Bill", `${updatedBill.vendor} (${updatedBill.entity}) - $${updatedBill.amount}`);
-    pushSingleAPBillToSheet(billWithBucket, "write");
+    pushSingleAPBillToSheet(billWithBucket, "write", apBills.find((b) => b.id === updatedBill.id));
   };
 
   const toggleBillStatus = (id: string, newStatus: "unpaid" | "paid" | "hold", paidDate?: string) => {
@@ -3214,7 +3215,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const b = updatedBill;
     const billDesc = b ? `${b.vendor} (${b.entity}) — $${b.amount.toLocaleString("en-US", { minimumFractionDigits: 2 })}${b.invoiceNo ? ` · Inv# ${b.invoiceNo}` : ""}${b.dueDate ? ` · Due ${b.dueDate}` : ""}` : id;
     logAction("Updated Bill Status", `${billDesc} → marked as ${newStatus}`);
-    if (updatedBill) pushSingleAPBillToSheet(updatedBill, "write");
+    if (updatedBill) pushSingleAPBillToSheet(updatedBill, "write", apBills.find((x) => x.id === id));
   };
 
   const markBillPartial = (id: string, amountPaid: number, paidDate: string) => {
@@ -3256,7 +3257,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const pb = updatedBill;
     const billDescP = pb ? `${pb.vendor} (${pb.entity})${pb.invoiceNo ? ` Inv# ${pb.invoiceNo}` : ""}${pb.dueDate ? ` Due ${pb.dueDate}` : ""} — orig $${(pb.originalAmount ?? pb.amount).toLocaleString("en-US", { minimumFractionDigits: 2 })}` : id;
     logAction("Partial Payment", `${billDescP}: $${amountPaid.toFixed(2)} paid on ${effectiveDate} · Total paid: $${(pb?.partialPaid ?? amountPaid).toFixed(2)} · Remaining: $${((pb?.originalAmount ?? pb?.amount ?? 0) - (pb?.partialPaid ?? amountPaid)).toFixed(2)}`);
-    if (updatedBill) pushSingleAPBillToSheet(updatedBill, "write");
+    if (updatedBill) pushSingleAPBillToSheet(updatedBill, "write", apBills.find((x) => x.id === id));
   };
 
   const deleteBill = (id: string) => {
