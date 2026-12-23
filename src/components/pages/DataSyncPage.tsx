@@ -270,7 +270,10 @@ export const DataSyncPage: React.FC = () => {
       // (stale local state writing back is what causes links to reappear on sheet)
       const writeItems = billMatchPreview
         .filter(p => p.matchedBill?.row && p.matchedBill?.entity)
-        .map(p => ({ row: p.matchedBill.row, entity: p.matchedBill.entity, driveViewUrl: p.url }));
+        .map(p => {
+          const { row, entity, vendor, invoiceNo, dueDate, amount, partialPaid, originalAmount, status } = p.matchedBill;
+          return { row, entity, vendor, invoiceNo, dueDate, amount, partialPaid, originalAmount, status, driveViewUrl: p.url };
+        });
 
       if (!writeItems.length) { setBillApplyError("No matched bills to write."); return; }
 
@@ -281,7 +284,8 @@ export const DataSyncPage: React.FC = () => {
       });
       const data = await resp.json();
       if (!data.ok) throw new Error(data.error || "Server error");
-      setBillApplyResult({ cleared: 0, written: data.written || writeItems.length });
+      setBillApplyResult({ cleared: 0, written: data.written ?? 0 });
+      if (data.failed) setBillApplyError(`${data.failed} link(s) were not saved: no single matching row in the sheet. Refresh, or attach from the bill itself.`);
     } catch (e: any) {
       setBillApplyError(e?.message || "Unknown error");
     } finally {

@@ -6,7 +6,7 @@ import * as XLSX from "xlsx";
 import { createServer as createViteServer } from "vite";
 import { fetchFullLiveDataset } from "./src/services/liveSheetsFetcher";
 import { manilaToday, fmtStmtDate, parseCutOffDay, planStatementActions, dueNextWeek } from "./src/utils/statementSchedule";
-import { writeSingleAPBill, writeBillDriveUrl, writeSingleBankAccount, resolveBillRowForLink } from "./src/services/googleSheetsService";
+import { writeSingleAPBill, writeBillDriveUrl, writeBillDriveUrlForBill, writeSingleBankAccount, resolveBillRowForLink } from "./src/services/googleSheetsService";
 import { billCopyFileName, billCopyFolderSegments, extFromMime } from "./src/utils/billCopyNaming";
 import {
   getRawData as fourYrGetRawData,
@@ -847,7 +847,7 @@ app.post("/api/drive/restore-links", (req, res) => {
     if (token) {
       for (const bill of updatedBills) {
         if (!bill.row || !bill.entity || !bill.driveViewUrl) continue;
-        writeBillDriveUrl(bill.row, bill.entity, bill.driveViewUrl, AP_SPREADSHEET_ID, token)
+        writeBillDriveUrlForBill(bill, bill.driveViewUrl, AP_SPREADSHEET_ID, token)
           .catch((e: any) => console.warn(`[RestoreLinks] sheet write failed for ${bill.vendor}:`, e?.message));
       }
       console.log(`[RestoreLinks] writing ${updatedBills.length} driveViewUrl(s) to sheet`);
@@ -875,7 +875,7 @@ app.post("/api/drive/flush-links-to-sheet", async (req, res) => {
   let written = 0, failed = 0;
   for (const bill of bills) {
     try {
-      await writeBillDriveUrl(bill.row, bill.entity, bill.driveViewUrl, AP_SPREADSHEET_ID, token);
+      await writeBillDriveUrlForBill(bill, bill.driveViewUrl, AP_SPREADSHEET_ID, token);
       written++;
     } catch (e: any) {
       console.warn(`[FlushLinks] failed for ${bill.vendor} row ${bill.row}:`, e?.message);
@@ -1348,7 +1348,7 @@ async function runBillLinkRecovery(userAccessToken: string): Promise<{
     );
     for (const bill of restoredBills) {
       if (!bill.driveViewUrl || !bill.row || !bill.entity) continue;
-      writeBillDriveUrl(bill.row, bill.entity, bill.driveViewUrl, AP_SPREADSHEET_ID, userAccessToken)
+      writeBillDriveUrlForBill(bill, bill.driveViewUrl, AP_SPREADSHEET_ID, userAccessToken)
         .catch((e: any) => console.warn(`[BillLinkRecovery] sheet write failed for ${bill.vendor}:`, e?.message));
     }
     console.log(`[BillLinkRecovery] writing ${restoredBills.length} driveViewUrl(s) to sheet`);
@@ -1394,11 +1394,16 @@ app.post("/api/drive/batch-write-drive-urls", async (req, res) => {
 
   let written = 0, failed = 0;
   for (const item of items) {
-    const { row, entity, driveViewUrl } = item;
+    const { row, entity, driveViewUrl, vendor, invoiceNo, dueDate, amount, partialPaid, originalAmount, status } = item;
     // driveViewUrl may be "" to clear the cell — only skip if row or entity is missing
     if (!row || !entity || driveViewUrl === undefined || driveViewUrl === null) continue;
+    // A browser tab from before this change sends no vendor: refuse rather than write by row number
+    if (!vendor) { failed++; continue; }
     try {
-      await writeBillDriveUrl(Number(row), entity, driveViewUrl, spreadsheetId || AP_SPREADSHEET_ID, userAccessToken);
+      await writeBillDriveUrlForBill(
+        { row: Number(row), entity, vendor, invoiceNo, dueDate, amount, partialPaid, originalAmount, status },
+        driveViewUrl, spreadsheetId || AP_SPREADSHEET_ID, userAccessToken
+      );
       written++;
       console.log(`[BatchWriteDriveUrls] wrote ${entity} row ${row} → ${driveViewUrl.slice(0, 60)}`);
     } catch (e: any) {
@@ -2618,7 +2623,7 @@ app.post("/api/drive/remap-all-bill-links", async (req, res) => {
         const bill = apBills.find((b: any) => b.vendor === r.vendor && b.entity === r.entity && b.dueDate === r.date && b.row === r.row);
         if (!bill?.row || !bill?.entity || !bill?.driveViewUrl) continue;
         try {
-          await writeBillDriveUrl(bill.row, bill.entity, bill.driveViewUrl, AP_SPREADSHEET_ID, userAccessToken);
+          await writeBillDriveUrlForBill(bill, bill.driveViewUrl, AP_SPREADSHEET_ID, userAccessToken);
           sheetWrites++;
           console.log(`[RemapLinks] ${r.action}: ${bill.entity} / ${bill.vendor} row ${bill.row} → ${bill.driveFileName}`);
         } catch (e: any) {

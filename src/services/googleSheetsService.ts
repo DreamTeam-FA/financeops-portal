@@ -1274,6 +1274,26 @@ export const writeBillDriveUrl = async (
   );
 };
 
+/**
+ * Save a bill's Drive link on the row that really holds that bill. The remembered row number is only a hint:
+ * writing by number alone can put one bill's file on another. No single match → nothing is written.
+ */
+export const writeBillDriveUrlForBill = async (
+  bill: { row?: number; entity: string; vendor: string; invoiceNo?: string; dueDate?: string; amount?: number; partialPaid?: number; originalAmount?: number; status?: string },
+  driveViewUrl: string,
+  spreadsheetId: string,
+  accessToken: string
+): Promise<number> => {
+  const found = await resolveBillRowForLink(
+    bill.entity, bill.row,
+    { vendor: bill.vendor, invoiceNo: bill.invoiceNo, dueDate: bill.dueDate, amount: bill.amount == null ? undefined : billRemaining(bill), altAmount: bill.amount, paid: bill.status ? bill.status === "paid" : undefined },
+    spreadsheetId, accessToken
+  );
+  if (!found.row) throw new Error(`Link not saved: ${found.how === "ambiguous" ? "more than one row matches" : "no row matches"} "${bill.vendor}"`);
+  await writeBillDriveUrl(found.row, bill.entity, driveViewUrl, spreadsheetId, accessToken);
+  return found.row;
+};
+
 export interface BillRowMatch {
   /** Relative bill row (same coordinate as APBill.row), or null when no single row matches. */
   row: number | null;
