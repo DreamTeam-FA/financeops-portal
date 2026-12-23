@@ -32,4 +32,9 @@ describe("bill row matching with the same invoice on several rows", () => {
     const m = await resolveBillRowForLink("TI", 1, { vendor: "Nobody", amount: 1 }, "id", "token");
     expect(m.row).toBeNull();
   });
+
+  it("refuses to guess between look-alike rows when no amount matches", async () => {
+    stub();
+    expect((await find(1, 5, false)).row).toBeNull();
+  });
 });

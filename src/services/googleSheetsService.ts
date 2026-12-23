@@ -1,3 +1,4 @@
+import { billRemaining } from "../utils/formatters";
 import {
   APBill,
   BankAccount,
@@ -1288,7 +1289,7 @@ export interface BillRowMatch {
 export const resolveBillRowForLink = async (
   entity: string,
   claimedRow: number | undefined,
-  meta: { vendor: string; invoiceNo?: string; dueDate?: string; amount?: number | null; paid?: boolean },
+  meta: { vendor: string; invoiceNo?: string; dueDate?: string; amount?: number | null; altAmount?: number; paid?: boolean },
   spreadsheetId: string,
   accessToken: string
 ): Promise<BillRowMatch> => {
@@ -1313,8 +1314,11 @@ export const resolveBillRowForLink = async (
   // the amount, so amount alone must not veto a unique match). This matters when the same invoice sits on more than
   // one row (e.g. an unpaid original next to a paid copy): the claimed row must not win over a better match.
   const isPaidRow = (n: number) => ["paid", "yes", "y", "true"].includes(String(rows[n - 1][map.status] ?? "").trim().toLowerCase());
-  const byAmt = cands.filter(amtOk);
+  let byAmt = cands.filter(amtOk);
+  if (!byAmt.length && meta.altAmount != null) byAmt = cands.filter(n => Math.abs(amountOf(rows[n - 1]) - meta.altAmount!) < 0.01);
   if (byAmt.length) cands = byAmt;
+  // Several bills share vendor / invoice / due date and none has this amount: do not guess
+  else if (cands.length > 1) return { row: null, how: "ambiguous" };
   if (meta.paid !== undefined) {
     const byStatus = cands.filter(n => isPaidRow(n) === meta.paid);
     if (byStatus.length) cands = byStatus;
@@ -1350,7 +1354,7 @@ export const writeSingleAPBill = async (
   const before = previous || bill;
   const found = await resolveBillRowForLink(
     entity, bill.row,
-    { vendor: before.vendor, invoiceNo: before.invoiceNo, dueDate: before.dueDate, amount: before.amount, paid: before.status === "paid" },
+    { vendor: before.vendor, invoiceNo: before.invoiceNo, dueDate: before.dueDate, amount: billRemaining(before), altAmount: before.amount, paid: before.status === "paid" },
     spreadsheetId, accessToken
   );
   if (!found.row) {
@@ -1541,7 +1545,7 @@ export const clearSingleAPBill = async (
   // due date and invoice # match this bill; if no single row matches, delete nothing and say so.
   const found = await resolveBillRowForLink(
     entity, bill.row,
-    { vendor: bill.vendor, invoiceNo: bill.invoiceNo, dueDate: bill.dueDate, amount: bill.amount, paid: bill.status === "paid" },
+    { vendor: bill.vendor, invoiceNo: bill.invoiceNo, dueDate: bill.dueDate, amount: billRemaining(bill), altAmount: bill.amount, paid: bill.status === "paid" },
     spreadsheetId, accessToken
   );
   if (!found.row) {
