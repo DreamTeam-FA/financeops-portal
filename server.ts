@@ -1497,9 +1497,9 @@ app.post("/api/drive/clear-all-drive-links", async (req, res) => {
   const sid = AP_SPREADSHEET_ID;
   // Cover the full data range for each entity's Drive-link column
   const rangesToClear = [
-    encodeURIComponent("'Ruby''s Bills'!AM1:AM1504"),
-    encodeURIComponent("'TI Bills'!AA1:AA1504"),
-    encodeURIComponent("'MSDx Bills'!AA1:AA1504"),
+    encodeURIComponent("'Ruby''s Bills'!AM1:AM5004"),
+    encodeURIComponent("'TI Bills'!AA1:AA5004"),
+    encodeURIComponent("'MSDx Bills'!AA1:AA5004"),
   ];
 
   const cleared: string[] = [];

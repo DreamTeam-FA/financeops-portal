@@ -1050,7 +1050,7 @@ const AP_COL_MAPS: Record<string, APColMap> = {
     remarksCol: 10, payInstCol: 14, status1Col: 11,
     driveViewUrlCol: 38,   // col AM (0-based index 38) — "Drive links" header confirmed in sheet
     totalCols: 39,
-    dataRange: "'Ruby''s Bills'!A5:AM1504"
+    dataRange: "'Ruby''s Bills'!A5:AM5004"
   },
   "TI": {
     vendor: 5, company: 4, invoiceNo: 6, invoiceDateCol: 7, categoryCol: null, descriptionCol: null,
@@ -1060,7 +1060,7 @@ const AP_COL_MAPS: Record<string, APColMap> = {
     remarksCol: 14, payInstCol: 16, status1Col: 17,
     driveViewUrlCol: 26,   // col AA (0-based index 26) — "Drive links" header confirmed in sheet
     totalCols: 27,
-    dataRange: "'TI Bills'!A7:AA1506"
+    dataRange: "'TI Bills'!A7:AA5006"
   },
   "MSDx": {
     vendor: 3, company: null, invoiceNo: 6, invoiceDateCol: 7, categoryCol: 5, descriptionCol: 4,
@@ -1070,7 +1070,7 @@ const AP_COL_MAPS: Record<string, APColMap> = {
     remarksCol: 10, payInstCol: 14, status1Col: 11,
     driveViewUrlCol: 26,   // col AA (0-based index 26) — "Drive links" header confirmed in sheet
     totalCols: 27,
-    dataRange: "'MSDx Bills'!A6:AA1505"
+    dataRange: "'MSDx Bills'!A6:AA5005"
   }
 };
 
@@ -1080,7 +1080,7 @@ export const getAPColMap = (entity: string): APColMap => {
   // Unknown entity: Layout A (Ruby's columns), tab name derived from entity name
   const sheetTitle = `${entity} Bills`;
   const quoted = /[ ']/.test(sheetTitle) ? `'${sheetTitle.replace(/'/g, "''")}'` : sheetTitle;
-  return { ...AP_COL_MAPS["Ruby's"], dataRange: `${quoted}!A5:S1504` };
+  return { ...AP_COL_MAPS["Ruby's"], dataRange: `${quoted}!A5:S5004` };
 };
 
 // Fetch the list of "* Bills" tab names from the spreadsheet (for dynamic entity detection)

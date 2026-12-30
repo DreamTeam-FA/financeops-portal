@@ -51,7 +51,7 @@ export const FAQ = [
   },
   {
     q: "Why are some bills not showing up in the portal?",
-    a: "Check that the bill's row is within the data range (e.g. Ruby's: A5:S1504). Rows outside that range are ignored. Also verify the Due Date column has a valid date — rows with blank due dates may be filtered out by the bucket logic.",
+    a: "Check that the bill's row is within the data range (e.g. Ruby's: A5:S5004). Rows outside that range are ignored. Also verify the Due Date column has a valid date — rows with blank due dates may be filtered out by the bucket logic.",
   },
   {
     q: "Can multiple people use the portal at the same time?",
@@ -498,6 +498,7 @@ export const BREAKAGE = [
   { symptom: "A deleted bill came back (and a different bill vanished from the sheet)", cause: "Deleting a bill removes its sheet row, which shifts every row below it up by one. The portal kept the old row numbers of the other bills, so the next delete in the same session hit the row underneath (MedBridge delete on 2026-12-16 removed the IFPS row; MedBridge stayed). Fixed 2026-12-16.", fix: "Now the portal re-reads the tab and deletes only the row whose vendor, due date and invoice # match, and shows a red 'nothing was deleted' message if it cannot find exactly one match. Row numbers of the bills below a deleted one also move up. If a bill ever comes back, refresh and delete it again." },
   { symptom: "Mark paid / edit / delete does not stick, or the same invoice shows more than once", cause: "Saving a change wrote to the row number the portal remembered. If rows had moved, or the invoice sat on several rows, the change landed on the wrong row and the bill you clicked stayed unpaid. Also, the check before deleting read sheet dates one day early in Philippine time, so deletes found no row and did nothing. Fixed 2026-12-23.", fix: "Every save now re-reads the tab and finds the row by vendor, invoice #, due date, amount and paid status. If it cannot tell which row, nothing is changed and a red message says why. On Google's read limit it waits and retries. Leftover duplicate rows must be removed once, in the sheet or with Delete." },
   { symptom: "Bill copy link opens another bill's file", cause: "Some link repair tools saved by remembered row number. Fixed 2026-12-23.", fix: "Every link save now finds the bill's row by vendor, invoice #, due date and amount first; if no single row matches, the link is not written. Re-attach the file from the bill itself." },
+  { symptom: "Last year's paid bills, or the newest rows, are missing", cause: "The portal showed paid bills for the current year only and stopped reading the bill tabs at about row 1504. Changed 2026-12-31.", fix: "Paid bills from 2026 onwards now load; pick the year in the Payables year filter. Bill tabs are read up to about row 5000." },
   { symptom: "AP bills load empty",    cause: "Tab renamed from Ruby's / TI / MSDx Bills",  fix: "Restore exact tab name OR update AP_COL_MAPS.dataRange in googleSheetsService.ts" },
   { symptom: "AP amounts show wrong",  cause: "Column added/removed in AP tab",              fix: "Update the relevant entry in AP_COL_MAPS (0-indexed)" },
   { symptom: "Notes don't sync",       cause: "Meeting Notes tab renamed",                   fix: "Restore tab name OR update tabName default in appendNoteToSheet / writeSingleNote" },
@@ -995,9 +996,9 @@ export const HelpPage: React.FC = () => {
                     </thead>
                     <tbody>
                       {[
-                        { entity:"Ruby's Bills", range:"A5:S1504", cols:"D=Vendor  I=DueDate  J=Amount  L=PaidDate  M=Status  S=OnHold" },
-                        { entity:"TI Bills",     range:"A7:W1506", cols:"F=Vendor  I=DueDate  J=Amount  K=PaidDate  N=Status  W=OnHold" },
-                        { entity:"MSDx Bills",   range:"A6:S1505", cols:"Same layout as Ruby's Bills" },
+                        { entity:"Ruby's Bills", range:"A5:S5004", cols:"D=Vendor  I=DueDate  J=Amount  L=PaidDate  M=Status  S=OnHold" },
+                        { entity:"TI Bills",     range:"A7:W5006", cols:"F=Vendor  I=DueDate  J=Amount  K=PaidDate  N=Status  W=OnHold" },
+                        { entity:"MSDx Bills",   range:"A6:S5005", cols:"Same layout as Ruby's Bills" },
                       ].map((r, i) => (
                         <tr key={r.entity} className={`border-t ${border} transition-colors ${rowHover} ${i % 2 === 0 ? rowEven : rowOdd}`}>
                           <td className={`px-3.5 py-2.5 font-bold ${strong}`}>{r.entity}</td>

@@ -525,7 +525,8 @@ export async function fetchFullLiveDataset(accessToken?: string) {
   // AP Bills
   const ap: any[] = [];
   
-  const CURRENT_YEAR = new Date().getFullYear();
+  // Paid bills are loaded from this year onwards, so earlier years stay viewable with the Payables year filter.
+  const PAID_HISTORY_FROM = 2026;
 
   // 1. Ruby's Bills
   const rubyRows = dataByTab["Ruby's Bills"] || dataByTab["Ruby's"] || Object.entries(dataByTab).find(([k]) => /ruby.*bills/i.test(k))?.[1] || [];
@@ -537,7 +538,7 @@ export async function fetchFullLiveDataset(accessToken?: string) {
     // Skip historical rows only if they are paid — keep unpaid and on-hold from all years
     const col12Quick = String(row[12] || "").trim().toLowerCase();
     const isHistoricalPaid = col12Quick === "paid" || (row[13] === true && col12Quick !== "");
-    if (rowYear !== CURRENT_YEAR && isHistoricalPaid && !isOnHold) return;
+    if (rowYear < PAID_HISTORY_FROM && isHistoricalPaid && !isOnHold) return;
     // GAS Layout A: vendor is col D (index 3) only — never fall back to col C (Wk#)
     const rawVendor = String(row[3] || "").trim();
     // Amount is always col J (index 9). Never fall back to col I (index 8) which is the Due Date —
@@ -674,7 +675,7 @@ export async function fetchFullLiveDataset(accessToken?: string) {
         [10, 11, 12, 13, 22].some(c => String(row[c] || "").toLowerCase().includes("hold")) ||
         row[22] === true || String(row[22] || "").toLowerCase() === "true";
       const isHistoricalPaidTI = ["paid", "yes", "y", "true"].includes(statusRaw13);
-      if (rowYear !== CURRENT_YEAR && isHistoricalPaidTI && !isOnHoldEarlyTI) return;
+      if (rowYear < PAID_HISTORY_FROM && isHistoricalPaidTI && !isOnHoldEarlyTI) return;
 
       // Detect which column holds company and vendor by scanning candidates
       // Company names are known short strings; vendors are arbitrary text
@@ -831,7 +832,7 @@ export async function fetchFullLiveDataset(accessToken?: string) {
     const isOnHoldEarlyMSDx = row[18] === true || String(row[18] || "").toLowerCase() === "true" || String(row[18] || "").toLowerCase().includes("hold") || String(row[12] || "").toLowerCase().includes("hold") || String(row[10] || "").toLowerCase().includes("hold");
     const col12EarlyQ = String(row[12] || "").trim().toLowerCase();
     const isHistoricalPaidMSDx = ["paid", "yes", "y", "true"].includes(col12EarlyQ);
-    if (rowYear !== CURRENT_YEAR && isHistoricalPaidMSDx && !isOnHoldEarlyMSDx) return;
+    if (rowYear < PAID_HISTORY_FROM && isHistoricalPaidMSDx && !isOnHoldEarlyMSDx) return;
     const vendor = String(row[3] || row[2] || row[4] || "").trim();
     if (!vendor || !isNaN(Number(vendor)) || /^(vendor|payee|company|total|summary|due date|invoice)$/i.test(vendor) || vendor.length > 90) return;
     // Amount is always col J (index 9). Never fall back to col I (index 8) which is the Due Date.
