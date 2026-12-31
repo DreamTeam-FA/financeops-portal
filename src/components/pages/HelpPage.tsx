@@ -186,6 +186,10 @@ export const FAQ = [
     a: "Vendors are grouped under each company, one row per vendor, and the Due column shows the vendor's newest due date. Past Due sorts by that same date, newest on top, so the least overdue vendor is first and the Due column reads in order (it used to sort by the earliest date while showing the newest, which looked unsorted). This Week, Next Week and Rest of Month sort by that same date, oldest to newest (soonest first). Rest of Year and On Hold put the vendor with the soonest due bill first. The Paid tab puts the most recently paid vendor first. Inside a vendor, bills are listed newest first.",
   },
   {
+    q: "Do the Payables totals count partial payments?",
+    a: "Yes. Every total of money still owed uses the remaining balance (original amount less partial payments): the column headers, the company headers inside each column, the Summary KPI company cards and the Aging Report. Before Dec 2026 the company headers, the Summary KPI company cards and the Aging Report added the original amounts, so they could be higher than the column total above them. The Paid tab shows the full paid amounts.",
+  },
+  {
     q: "Why do TI sub-entity bills (4G, 4YR, E1, Corner) appear in a separate 'TI Bills' bucket on the AP page?",
     a: "They no longer should. A previous version routed any negative-amount TI bill to a separate 'TI Bills' bucket regardless of its sub-entity. This has been fixed — negative-amount bills (credits, refunds) now go to their correct sub-entity bucket (4G, 4YR, E1, Corner, or TI) just like any other bill.",
   },

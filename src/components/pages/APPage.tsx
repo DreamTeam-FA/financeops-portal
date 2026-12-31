@@ -376,7 +376,7 @@ export const APPage: React.FC<{ filterEntityOverride?: EntityName }> = ({ filter
       <div className="space-y-2">
         {activeKeys.map((subKey) => {
           const subBills = groupsMap[subKey];
-          const subTotal = subBills.reduce((s, b) => s + b.amount, 0);
+          const subTotal = subBills.reduce((s, b) => s + effectiveAmt(b), 0);
           const bannerCfg = SUBENTITY_BANNER_CONFIGS[subKey] || {
             label: subBills[0]?.company || subKey.replace(/^ti-sub:/, ""),
             bg: "bg-[#1565c0] text-white"
@@ -852,7 +852,7 @@ export const APPage: React.FC<{ filterEntityOverride?: EntityName }> = ({ filter
               {SUBENTITY_ORDER.map((subKey) => {
                 const keyBills = filteredBills.filter((b) => getSubEntityKey(b) === subKey && b.status !== "paid");
                 if (keyBills.length === 0) return null;
-                const total = keyBills.reduce((s, b) => s + b.amount, 0);
+                const total = keyBills.reduce((s, b) => s + effectiveAmt(b), 0);
                 const bannerCfg = SUBENTITY_BANNER_CONFIGS[subKey];
 
                 return (
@@ -871,7 +871,7 @@ export const APPage: React.FC<{ filterEntityOverride?: EntityName }> = ({ filter
                       ].map(({ label, bills: bk, color }) => bk.length > 0 && (
                         <div key={label} className="flex justify-between">
                           <span className={isLight ? "text-slate-500" : "text-[#888]"}>{label}:</span>
-                          <span className={`font-semibold ${color}`}>{formatCurrency(bk.reduce((s, b) => s + b.amount, 0))}</span>
+                          <span className={`font-semibold ${color}`}>{formatCurrency(bk.reduce((s, b) => s + effectiveAmt(b), 0))}</span>
                         </div>
                       ))}
                     </div>
@@ -983,7 +983,7 @@ export const APPage: React.FC<{ filterEntityOverride?: EntityName }> = ({ filter
             const row = agingMap.get(key)!;
             const dueMs  = b.dueDate ? new Date(b.dueDate + "T00:00:00").getTime() : null;
             const days   = dueMs != null ? Math.floor((todayMs - dueMs) / 86400000) : -1;
-            const amount = b.amount;
+            const amount = billRemaining(b);
             if (days <= 0)       row.current += amount;
             else if (days <= 30) row.d1_30   += amount;
             else if (days <= 60) row.d31_60  += amount;
